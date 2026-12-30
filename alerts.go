@@ -10,6 +10,7 @@ import (
 const (
 	mostAlerts = 50
 	alertAge   = 48 * time.Hour
+	longPause  = 2 * time.Minute
 )
 
 type alert struct {
@@ -26,6 +27,8 @@ type lastSeen struct {
 	job       int64
 	hasEnded  bool
 	isInError bool
+	pausedAt  time.Time
+	isTold    bool
 }
 
 type watcher struct {
@@ -48,16 +51,25 @@ func (w *watcher) look(printers []anycubic.Status, now time.Time) {
 	}
 	for _, status := range printers {
 		before, isKnown := w.seen[status.PrinterID]
-		current := lastSeen{job: before.job, hasEnded: before.hasEnded, isInError: before.isInError}
+		current := before
 		switch status.State {
 		case anycubic.Error:
 			if !before.isInError {
 				w.add("error", status, now)
 			}
-			current.isInError = true
+			current.isInError, current.isTold = true, true
+		case anycubic.Paused:
+			if before.pausedAt.IsZero() {
+				current.pausedAt = now
+			}
+			if !before.isTold && now.Sub(current.pausedAt) >= longPause {
+				w.add("paused", status, now)
+				current.isTold = true
+			}
+			current.isInError = false
 		case anycubic.Offline, anycubic.Unclear:
 		default:
-			current.isInError = false
+			current.isInError, current.isTold, current.pausedAt = false, false, time.Time{}
 		}
 		if status.JobID >= before.job && status.JobID != 0 {
 			hasEnded := status.Outcome != anycubic.NoOutcome

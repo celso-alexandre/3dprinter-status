@@ -51,6 +51,7 @@ dt, .layer { font-size: 18px; }
 #alerts:empty { display: none; }
 .alert { --ground: var(--done); --ink: var(--done-ink); background: var(--ground); color: var(--ink); border-radius: 6px; padding: 14px 14px 14px clamp(16px, 2.4vw, 26px); display: flex; gap: 16px; align-items: center; justify-content: space-between; }
 .alert.error, .alert.failed { --ground: var(--bad); --ink: var(--bad-ink); }
+.alert.paused { --ground: var(--wait); --ink: var(--wait-ink); }
 .alert > div { min-width: 0; overflow-wrap: anywhere; }
 .alert strong { display: block; font-size: 26px; line-height: 1.15; font-weight: 700; }
 .alert button { flex: none; margin: 0; background: var(--ink); color: var(--ground); }
@@ -185,6 +186,7 @@ const canNotify = () => isSecureContext && "Notification" in window;
 
 function alertWords(alert) {
   if (alert.kind === "finished") return `${alert.printer} terminou`;
+  if (alert.kind === "paused") return `${alert.printer} está pausada há mais de 2 minutos`;
   const problem = problemOf(alert);
   if (alert.kind === "failed") return `${alert.printer}: a impressão falhou${problem ? ` (${problem[0].toLowerCase()})` : ""}`;
   return `${alert.printer}: ${problem ? problem[0].toLowerCase() : "parou com erro"}`;

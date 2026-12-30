@@ -44,7 +44,7 @@ Open http://127.0.0.1:8377/printers and follow the sign-in steps. You sign in on
 - `state`: `offline`, `idle`, `preparing`, `printing`, `paused`, `error`, `busy` (working, no cloud job) or `unclear`
 - `outcome`: how the last job ended: `finished`, `stopped` or `failed`
 - `reason`, `reason_id`: what the cloud says about an error
-- `alerts`: errors, finished and failed prints of the last 48 hours, oldest first, kept in memory. Cancelled prints are not listed. The page shows each one until it is closed on that device
+- `alerts`: errors, pauses longer than 2 minutes, finished and failed prints of the last 48 hours, oldest first, kept in memory. Cancelled prints are not listed. The page shows each one until it is closed on that device
 - `failure`: set when the last read failed; `printers` then holds the older reading from `read_at`
 
 Poll as often as you like: Anycubic is asked about every 30 seconds, day and night, however many clients there are.

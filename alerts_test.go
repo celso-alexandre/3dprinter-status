@@ -73,3 +73,40 @@ func TestAlertsAreLimited(t *testing.T) {
 		t.Fatalf("%d old alerts", len(watch.alerts))
 	}
 }
+
+func TestLongPausesAreAnnouncedOnce(t *testing.T) {
+	const printing, paused, failure, offline = anycubic.Printing, anycubic.Paused, anycubic.Error, anycubic.Offline
+	type step struct {
+		seconds int
+		state   anycubic.State
+	}
+	cases := []struct {
+		name  string
+		steps []step
+		want  []string
+	}{
+		{"short pause", []step{{0, printing}, {30, paused}, {90, paused}, {120, printing}, {300, printing}}, nil},
+		{"long pause", []step{{0, printing}, {30, paused}, {140, paused}, {150, paused}, {900, paused}}, []string{"paused"}},
+		{"already paused at the start", []step{{0, paused}, {60, paused}, {120, paused}}, []string{"paused"}},
+		{"two long pauses", []step{{0, paused}, {130, paused}, {160, printing}, {200, paused}, {330, paused}}, []string{"paused", "paused"}},
+		{"connection lost during a pause", []step{{0, paused}, {130, paused}, {160, offline}, {190, paused}, {400, paused}}, []string{"paused"}},
+		{"a pause that gets a reason", []step{{0, paused}, {30, failure}, {300, failure}}, []string{"error"}},
+		{"an error that becomes a pause", []step{{0, failure}, {30, paused}, {300, paused}}, []string{"error"}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var watch watcher
+			start := time.Unix(1790000000, 0)
+			for _, step := range test.steps {
+				watch.look([]anycubic.Status{{PrinterID: 1, JobID: 5, State: step.state}}, start.Add(time.Duration(step.seconds)*time.Second))
+			}
+			var got []string
+			for _, alert := range watch.alerts {
+				got = append(got, alert.Kind)
+			}
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("got %v, want %v", got, test.want)
+			}
+		})
+	}
+}
