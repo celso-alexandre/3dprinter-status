@@ -21,9 +21,14 @@ type alert struct {
 	File     string `json:"file,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	ReasonID int64  `json:"reason_id,omitempty"`
+	Solved   bool   `json:"solved,omitempty"`
+
+	printerID int64
+	job       int64
 }
 
 type lastSeen struct {
+	state     anycubic.State
 	job       int64
 	hasEnded  bool
 	isInError bool
@@ -42,7 +47,32 @@ func (w *watcher) add(kind string, status anycubic.Status, now time.Time) {
 	w.alerts = append(w.alerts, alert{
 		ID: fmt.Sprintf("%d-%d", now.UnixMilli(), w.count), At: now.Unix(), Kind: kind,
 		Printer: status.Printer, File: status.File, Reason: status.Reason, ReasonID: status.ReasonID,
+		printerID: status.PrinterID, job: status.JobID,
 	})
+}
+
+func (a alert) isOver(before anycubic.State, status anycubic.Status) bool {
+	hasNewJob := status.JobID > a.job
+	switch a.Kind {
+	case "error", "paused":
+		isUnknown := status.State == anycubic.Offline || status.State == anycubic.Unclear
+		return hasNewJob || status.Outcome != anycubic.NoOutcome || !isUnknown && string(status.State) != a.Kind
+	}
+	switch status.State {
+	case anycubic.Preparing, anycubic.Printing, anycubic.Paused, anycubic.Error:
+		return true
+	case anycubic.Busy:
+		return hasNewJob || before == anycubic.Idle
+	}
+	return hasNewJob
+}
+
+func (w *watcher) solve(before anycubic.State, status anycubic.Status) {
+	for index := range w.alerts {
+		if past := &w.alerts[index]; past.printerID == status.PrinterID && past.isOver(before, status) {
+			past.Solved = true
+		}
+	}
 }
 
 func (w *watcher) look(printers []anycubic.Status, now time.Time) {
@@ -51,13 +81,15 @@ func (w *watcher) look(printers []anycubic.Status, now time.Time) {
 	}
 	for _, status := range printers {
 		before, isKnown := w.seen[status.PrinterID]
+		w.solve(before.state, status)
 		current := before
+		current.state = status.State
 		switch status.State {
 		case anycubic.Error:
 			if !before.isInError {
 				w.add("error", status, now)
 			}
-			current.isInError, current.isTold = true, true
+			current.isInError, current.isTold, current.pausedAt = true, false, time.Time{}
 		case anycubic.Paused:
 			if before.pausedAt.IsZero() {
 				current.pausedAt = now

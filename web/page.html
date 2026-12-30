@@ -204,7 +204,7 @@ function restingCard(printer) {
 }
 
 const readClosed = () => { try { return JSON.parse(localStorage.getItem("closed-alerts")) || []; } catch { return []; } };
-let closed = readClosed(), alerts = [], announced = new Set();
+let closed = readClosed(), alerts = [], announced = new Set(), notes = new Map();
 const canNotify = () => isSecureContext && "Notification" in window;
 
 function alertWords(alert) {
@@ -222,7 +222,12 @@ function closeAlert(id) {
 }
 
 function showAlerts() {
-  const open = alerts.filter(alert => !closed.includes(alert.id)).reverse();
+  const open = alerts.filter(alert => !alert.solved && !closed.includes(alert.id)).reverse();
+  for (const [id, note] of notes) {
+    if (open.some(alert => alert.id === id)) continue;
+    note.close();
+    notes.delete(id);
+  }
   document.title = open.length ? `(${open.length}) ${alertWords(open[0])}` : "Impressoras";
   const shown = [...find("alerts").children].map(box => box.dataset.id).join();
   if (shown === open.map(alert => alert.id).join()) return;
@@ -246,6 +251,7 @@ function showAlerts() {
     announced.add(alert.id);
     try {
       const note = new Notification(alertWords(alert), { body: alert.file || "", tag: alert.id, icon: "/icon-192.png", requireInteraction: true });
+      notes.set(alert.id, note);
       note.addEventListener("click", () => { window.focus(); note.close(); });
     } catch {}
   }
