@@ -1,0 +1,76 @@
+# anycubic-status
+
+A small, read-only status page and API for Anycubic printers that stay on the Anycubic cloud. **LAN Mode stays off, and the phone app keeps working.**
+
+Shows idle, preparing, printing (percent, layer, time left), paused, error and offline. The page is in Portuguese. One Go program, standard library only.
+
+> **Unofficial.** Anycubic has no public API. This uses the same cloud requests as their slicer, including the fixed client id and signing values every copy of it carries. Anycubic can change or block this at any time, and it may be against their terms. Not affiliated with Anycubic.
+
+Read correctly from four real Kobra X. How errors look while they happen is not confirmed yet.
+
+## Use
+
+```sh
+go install github.com/celso-alexandre/anycubic-status@latest
+anycubic-status
+```
+
+Open http://127.0.0.1:8377/printers and follow the sign-in steps. You sign in on Anycubic's own page; this program never sees your password. A sign-in lasts about 90 days, and may end the slicer's session on the same account.
+
+## API
+
+`GET /api/printers`
+
+```json
+{
+  "signed_in": true,
+  "read_at": 1790000000,
+  "printers": [
+    {
+      "printer": "Kobra X",
+      "model": 20030,
+      "state": "printing",
+      "file": "benchy.gcode",
+      "percent": 43,
+      "minutes_left": 97,
+      "layer": 88,
+      "layers": 205,
+      "raw": { "device_status": 1, "is_printing": 2, "print_status": 1, "pause": 0, "job_state": "printing" }
+    }
+  ]
+}
+```
+
+- `state`: `offline`, `idle`, `preparing`, `printing`, `paused`, `error`, `busy` (working, no cloud job) or `unclear`
+- `outcome`: how the last job ended: `finished`, `stopped` or `failed`
+- `reason`, `reason_id`: what the cloud says about an error
+- `failure`: set when the last read failed; `printers` then holds the older reading from `read_at`
+
+Poll as often as you like: Anycubic is asked at most once every 30 seconds, however many clients there are.
+
+## Sharing on your network
+
+It listens on `127.0.0.1` only. To share the page and the API, add an address of this computer:
+
+```sh
+anycubic-status -share 192.0.2.10:8377
+```
+
+Anyone on that network can then read printer names, file names and progress. The shared address is read-only: signing in works only on the computer itself. Never open it to the internet.
+
+## Install as an app
+
+The page can be installed from the browser. Browsers offer this only on `127.0.0.1` or over HTTPS; over plain HTTP, phones can still add a shortcut to the home screen.
+
+## Security
+
+- No code to print, pause, stop or change anything
+- The session is kept in `~/.config/anycubic-status/session.json`, mode 0600, and never logged. It can control the printers, so treat it as a password
+- Talks only to `cloud-universe.anycubic.com`
+- No dependencies
+
+## Credits
+
+The sign-in and request facts come from [kobracontrol](https://github.com/bloodf/kobracontrol) and [anycubic-cloud-client](https://github.com/Nino6689/anycubic-cloud-client).
+
+License: GPL-3.0. The Barlow font in `web/font` is under the SIL Open Font License.

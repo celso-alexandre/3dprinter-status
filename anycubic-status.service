@@ -1,0 +1,12 @@
+[Unit]
+Description=Anycubic printer status
+
+[Service]
+ExecStart=%h/.local/bin/anycubic-status
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+MemoryMax=200M
+
+[Install]
+WantedBy=default.target

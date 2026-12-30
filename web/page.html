@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Impressoras</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#dfe6ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15212c" media="(prefers-color-scheme: dark)">
+<style>
+@font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(/font/regular.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(/font/semibold.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url(/font/bold.woff2) format("woff2"); }
+:root { color-scheme: light dark; --back: #dfe6ec; --text: #14212e; --soft: #465665; --line: #8496a6; --card: #fff; --plastic: #1c5fc4; --wait: #ffd667; --wait-ink: #2b2100; --wait-plastic: #7a5600; --bad: #b2350b; --bad-ink: #fff; --bad-plastic: #ffc9a8; --button: #14212e; --button-ink: #fff; }
+@media (prefers-color-scheme: dark) { :root { --back: #15212c; --text: #e8eff5; --soft: #a9b9c7; --line: #566a7b; --card: #243545; --plastic: #7db2ff; --wait: #5a4200; --wait-ink: #ffe9ad; --wait-plastic: #ffc93c; --button: #e8eff5; --button-ink: #15212c; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--back); color: var(--text); font: 20px/1.35 Barlow, "Arial Narrow", sans-serif; }
+main { max-width: 1160px; margin: 0 auto; padding: 36px 20px 40px; display: grid; gap: 20px; }
+h1, h2, p, dl, dd { margin: 0; }
+header { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: baseline; justify-content: space-between; padding-bottom: 8px; }
+h1 { font-size: 44px; line-height: 1.08; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+h2 { font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.soft { font-size: 18px; color: var(--soft); }
+.file { font-size: 18px; margin-top: 8px; overflow-wrap: anywhere; }
+#list { display: grid; gap: 20px; }
+#list:empty { display: none; }
+.active { --ground: var(--card); --ink: var(--text); background: var(--ground); color: var(--ink); border-radius: 6px; padding: 24px clamp(18px, 2.4vw, 28px); display: flex; flex-wrap: wrap; gap: 20px clamp(18px, 3vw, 36px); align-items: center; }
+.active.paused { --ground: var(--wait); --ink: var(--wait-ink); --plastic: var(--wait-plastic); }
+.active.error { --ground: var(--bad); --ink: var(--bad-ink); --plastic: var(--bad-plastic); }
+.active svg { width: clamp(112px, 16vw, 200px); height: auto; flex: none; }
+.frame { fill: none; stroke: var(--ink); stroke-width: 7; stroke-linejoin: round; stroke-linecap: round; }
+.ghost { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 3 6; opacity: .7; }
+.part { fill: var(--plastic); }
+.layers { stroke: var(--ground); stroke-width: 1.4; opacity: .55; }
+.head { fill: var(--ink); }
+.what { flex: 99 1 160px; min-width: 0; display: grid; gap: 4px; }
+.state { font-size: clamp(36px, 4.4vw, 50px); line-height: 1.05; font-weight: 700; text-wrap: balance; }
+.help { margin-top: 8px; max-width: 32em; }
+dl { flex: 1 1 250px; display: flex; flex-wrap: wrap; gap: 12px 24px; }
+dl > div { flex: 1 1 120px; }
+dt, .layer { font-size: 18px; }
+.number { font-size: 36px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.resting { border: 2px solid var(--line); border-radius: 6px; padding: 14px clamp(16px, 2.4vw, 26px); display: flex; flex-wrap: wrap; gap: 0 28px; align-items: baseline; }
+.resting h2 { flex: 0 1 210px; }
+.resting .state { flex: 0 0 150px; font-size: 32px; line-height: 1.2; }
+.resting .soft { flex: 1 1 240px; overflow-wrap: anywhere; }
+#failure { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 14px 20px; }
+#enter { background: var(--card); border-radius: 6px; padding: 24px 28px; max-width: 620px; display: grid; gap: 18px; }
+ol { margin: 0; padding-left: 24px; display: grid; gap: 16px; }
+a.button, button { display: inline-block; min-height: 44px; margin-top: 6px; background: var(--button); color: var(--button-ink); border: 0; border-radius: 6px; padding: 10px 18px; font: inherit; font-weight: 600; line-height: 1.2; text-decoration: none; cursor: pointer; }
+button:disabled { opacity: .55; cursor: wait; }
+input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: var(--back); border: 1px solid var(--soft); border-radius: 6px; }
+:focus-visible { outline: 3px solid var(--plastic); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="headline" aria-live="polite">Impressoras</h1><p class="soft" id="when"></p></header>
+<p id="failure" role="alert" hidden></p>
+<form id="enter" hidden>
+  <h2>Entrar na conta Anycubic</h2>
+  <ol>
+    <li>Abra a página da Anycubic e entre na sua conta.<br><a class="button" id="open" target="_blank" rel="noreferrer noopener">Abrir página da Anycubic</a></li>
+    <li>No final o navegador mostra uma página que não abre. É assim mesmo.</li>
+    <li><label for="address">Copie o endereço inteiro dessa página e cole aqui, em até 5 minutos:</label><input id="address" autocomplete="off" spellcheck="false" placeholder="https://login/?code=…" required></li>
+  </ol>
+  <div><button id="send">Entrar</button></div>
+</form>
+<section id="list" aria-label="Impressoras"></section>
+<p><button id="install" hidden>Instalar aplicativo</button></p>
+</main>
+<template id="drawing">
+<svg viewBox="0 0 200 200" role="img">
+<defs><clipPath><rect x="0" width="200"/></clipPath></defs>
+<path class="frame" d="M22 188V14H178V188M10 188H190"/>
+<path class="ghost" d="M76 182C52 160 48 128 66 104C78 88 82 76 74 58H126C118 76 122 88 134 104C152 128 148 160 124 182Z"/>
+<g class="made"><path class="part" d="M76 182C52 160 48 128 66 104C78 88 82 76 74 58H126C118 76 122 88 134 104C152 128 148 160 124 182Z"/><path class="layers" d="M40 176H160M40 170H160M40 164H160M40 158H160M40 152H160M40 146H160M40 140H160M40 134H160M40 128H160M40 122H160M40 116H160M40 110H160M40 104H160M40 98H160M40 92H160M40 86H160M40 80H160M40 74H160M40 68H160M40 62H160"/></g>
+<g class="nozzle"><path class="head" d="M22 -28.5H178V-23.5H22ZM84 -38H116V-14L106 -3H94L84 -14Z"/></g>
+</svg>
+</template>
+<script>
+const find = id => document.getElementById(id);
+const add = (parent, tag, text, kind) => {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (kind) element.className = kind;
+  parent.append(element);
+  return element;
+};
+const fail = text => { find("failure").textContent = text || ""; find("failure").hidden = !text; };
+const byErrorThenName = (one, other) => (other.state === "error") - (one.state === "error") || one.printer.localeCompare(other.printer, "pt-BR", { numeric: true, sensitivity: "base" });
+const names = { idle: "Livre", offline: "Desligada", printing: "Imprimindo", preparing: "Preparando", paused: "Pausada", busy: "Ocupada", unclear: "Situação incerta", error: "Parou com erro" };
+const steps = { nozzle_purging: "Limpando o bico", nozzle_wiping: "Limpando o bico", preheating: "Esquentando", hotbed_heating: "Esquentando", nozzle_heating: "Esquentando", auto_leveling: "Nivelando a mesa", downloading: "Recebendo o arquivo" };
+const resume = "Depois toque em continuar na tela da impressora.";
+const problems = {
+  10402: ["Acabou o filamento", `Coloque um rolo novo. ${resume}`],
+  11518: ["Filamento preso", `Veja se o rolo está enroscado ou o bico entupido. ${resume}`],
+  11833: ["Filamento preso", `Veja se o rolo está enroscado ou o bico entupido. ${resume}`],
+  11842: ["Filamento preso", `Veja se o rolo está enroscado ou o bico entupido. ${resume}`]
+};
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+const duration = minutes => minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+const hour = date => date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const problemOf = printer => problems[printer.reason_id] || problems[printer.reason];
+const reasonOf = printer => /^\d*$/.test(printer.reason || "") ? (printer.reason_id ? `código ${printer.reason_id}` : "") : printer.reason;
+
+function headlineOf(printers) {
+  const count = (...states) => printers.filter(printer => states.includes(printer.state)).length;
+  const errors = count("error"), paused = count("paused"), working = count("printing", "preparing", "busy");
+  if (errors) return plural(errors, "impressora precisa de você", "impressoras precisam de você");
+  const parts = [];
+  if (paused) parts.push(plural(paused, "pausada", "pausadas"));
+  if (working) parts.push(plural(working, "imprimindo", "imprimindo"));
+  return parts.join(", ") || "Nenhuma imprimindo";
+}
+
+function drawing(printer, index) {
+  const svg = find("drawing").content.firstElementChild.cloneNode(true);
+  const percent = Math.min(100, Math.max(0, printer.percent)), height = 124 * percent / 100;
+  svg.setAttribute("aria-label", `Peça ${percent}% pronta`);
+  svg.querySelector("clipPath").id = `part-${index}`;
+  svg.querySelector("rect").setAttribute("y", 182 - height);
+  svg.querySelector("rect").setAttribute("height", height);
+  svg.querySelector(".made").setAttribute("clip-path", `url(#part-${index})`);
+  svg.querySelector(".nozzle").setAttribute("transform", `translate(0 ${182 - height})`);
+  return svg;
+}
+
+function activeCard(printer, index, readAt) {
+  const box = document.createElement("article");
+  box.className = `active ${printer.state}`;
+  box.append(drawing(printer, index));
+  const what = add(box, "div", "", "what");
+  add(what, "h2", printer.printer);
+  const problem = printer.state === "error" && problemOf(printer);
+  const step = printer.state === "preparing" && steps[printer.raw.job_state];
+  add(what, "p", problem ? problem[0] : step || names[printer.state], "state");
+  if (problem) add(what, "p", problem[1], "help");
+  else if (printer.state === "error") add(what, "p", `Veja a mensagem na tela da impressora${reasonOf(printer) ? ` (${reasonOf(printer)})` : ""}.`, "help");
+  else if (printer.state === "paused") add(what, "p", "Para voltar, toque em continuar na tela da impressora.", "help");
+  if (printer.state !== "busy") {
+    if (printer.file) add(what, "p", printer.file, "file");
+    const facts = add(box, "dl", "");
+    if (printer.minutes_left) {
+      const time = add(facts, "div", ""), moves = printer.state === "printing";
+      const end = new Date((readAt + printer.minutes_left * 60) * 1000);
+      const isToday = end.toDateString() === new Date().toDateString();
+      add(time, "dt", moves ? (isToday ? "Termina às" : `Termina ${end.toLocaleDateString("pt-BR", { weekday: "long" })} às`) : "Falta imprimir");
+      add(time, "dd", moves ? hour(end) : duration(printer.minutes_left), "number");
+      if (moves) add(time, "dd", `faltam ${duration(printer.minutes_left)}`, "layer");
+    }
+    const done = add(facts, "div", "");
+    add(done, "dt", "Já fez");
+    add(done, "dd", `${printer.percent}%`, "number");
+    if (printer.layers) add(done, "dd", `camada ${printer.layer} de ${printer.layers}`, "layer");
+  }
+  return box;
+}
+
+function restingCard(printer) {
+  const box = document.createElement("article");
+  box.className = "resting";
+  add(box, "h2", printer.printer);
+  add(box, "p", names[printer.state], "state");
+  const problem = problemOf(printer), why = problem ? problem[0].toLowerCase() : reasonOf(printer);
+  const last = { finished: `Terminou ${printer.file || "a última impressão"}`, stopped: "A última impressão foi cancelada", failed: `A última impressão falhou${why ? `: ${why}` : ""}` }[printer.outcome];
+  if (last) add(box, "p", last, "soft");
+  return box;
+}
+
+async function refresh() {
+  try {
+    const answer = await fetch("/api/printers");
+    if (!answer.ok) throw new Error();
+    const view = await answer.json();
+    find("enter").hidden = view.signed_in || !view.sign_in_url;
+    fail(view.failure);
+    if (!view.signed_in) {
+      if (view.sign_in_url) find("open").href = view.sign_in_url;
+      else fail("Falta entrar na conta Anycubic no computador principal.");
+      find("list").replaceChildren();
+      find("headline").textContent = "Impressoras";
+      find("when").textContent = "";
+      return;
+    }
+    const printers = view.printers || [];
+    printers.sort(byErrorThenName);
+    find("list").replaceChildren(...printers.map((printer, index) => ["idle", "offline"].includes(printer.state) ? restingCard(printer) : activeCard(printer, index, view.read_at)));
+    if (view.read_at) {
+      const headline = printers.length ? headlineOf(printers) : "Nenhuma impressora nesta conta";
+      if (find("headline").textContent !== headline) find("headline").textContent = headline;
+      find("when").textContent = `Atualizado às ${hour(new Date(view.read_at * 1000))}`;
+      const days = view.expires && Math.ceil((view.expires * 1000 - Date.now()) / 86400000);
+      if (days && days <= 14) find("when").textContent += `. O login vence em ${plural(days, "dia", "dias")}`;
+    }
+  } catch {
+    fail("O programa não está respondendo. Ele ainda está aberto?");
+  }
+}
+
+find("enter").addEventListener("submit", async event => {
+  event.preventDefault();
+  find("send").disabled = true;
+  find("send").textContent = "Entrando…";
+  try {
+    const answer = await fetch("/api/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address: find("address").value }) });
+    const result = await answer.json();
+    find("address").value = "";
+    await refresh();
+    if (!result.ok) fail(result.error);
+  } catch {
+    fail("O programa não está respondendo. Ele ainda está aberto?");
+  }
+  find("send").disabled = false;
+  find("send").textContent = "Entrar";
+});
+let installer;
+addEventListener("beforeinstallprompt", event => { event.preventDefault(); installer = event; find("install").hidden = false; });
+addEventListener("appinstalled", () => { find("install").hidden = true; });
+find("install").addEventListener("click", () => { find("install").hidden = true; installer.prompt(); });
+refresh();
+setInterval(() => { if (!document.hidden && !find("address").value && !find("send").disabled) refresh(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && find("enter").hidden) refresh(); });
+</script>
+</body>
+</html>

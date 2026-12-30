@@ -1,0 +1,16 @@
+{
+  "id": "/printers",
+  "name": "Impressoras",
+  "short_name": "Impressoras",
+  "lang": "pt-BR",
+  "start_url": "/printers",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#dfe6ec",
+  "theme_color": "#dfe6ec",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
