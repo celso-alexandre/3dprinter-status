@@ -73,7 +73,7 @@ The page can be installed from the browser. Browsers offer this only on `127.0.0
 
 ## Camera
 
-On the computer itself, printers that are on have a play button. It opens the printer's camera through Anycubic's cloud and Agora, the video service Anycubic uses, and stops after 5 minutes. The shared address does not offer it.
+On the computer itself, printers that are on have a play button. It plays the camera in place of the drawing, or larger below it, through Anycubic's cloud and Agora, the video service Anycubic uses, and stops after 5 minutes. The shared address does not offer it.
 
 Agora's player (`web/agora.js`, unmodified) runs in a sandboxed frame that cannot reach the page, the API or the session.
 
