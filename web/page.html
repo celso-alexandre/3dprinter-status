@@ -257,28 +257,25 @@ function showAlerts() {
   }
 }
 
-let canWatch = false, shownList = "", cameraTimer = 0, camera = null;
-const cameraMinutes = 5;
+let canWatch = false, shownList = "";
+const cameraMinutes = 5, cameras = new Map();
 
-function endCamera(note) {
-  if (!camera) return;
-  clearTimeout(cameraTimer);
+function endCamera(camera, note) {
+  clearTimeout(camera.timer);
   camera.frame.remove();
   camera.note.textContent = note;
 }
 
-function closeCamera() {
-  if (!camera) return;
-  const { card, screen } = camera;
-  endCamera("");
-  screen.remove();
-  card.classList.remove("watching", "large");
-  camera = null;
-  card.querySelector(".play")?.focus();
+function closeCamera(camera) {
+  endCamera(camera, "");
+  camera.screen.remove();
+  camera.card.classList.remove("watching", "large");
+  cameras.delete(camera.id);
+  camera.card.querySelector(".play")?.focus();
 }
 
 function openCamera(printer, card) {
-  closeCamera();
+  if (cameras.has(printer.id)) closeCamera(cameras.get(printer.id));
   const screen = add(card, "div", "", "screen"), view = add(screen, "div", "", "view"), note = add(view, "p", "Abrindo a câmera…");
   note.setAttribute("role", "status");
   const frame = document.createElement("iframe");
@@ -288,25 +285,27 @@ function openCamera(printer, card) {
   frame.src = "/camera";
   frame.style.visibility = "hidden";
   view.append(frame);
+  const camera = { id: printer.id, card, screen, frame, note, timer: 0 };
   const controls = add(screen, "div", "", "controls");
   const stop = add(controls, "button", "Parar"), size = add(controls, "button", "Ampliar");
   stop.type = size.type = "button";
-  stop.addEventListener("click", closeCamera);
+  stop.setAttribute("aria-label", `Parar câmera de ${printer.printer}`);
+  stop.addEventListener("click", () => closeCamera(camera));
   size.addEventListener("click", () => { size.textContent = card.classList.toggle("large") ? "Reduzir" : "Ampliar"; screen.scrollIntoView({ block: "nearest" }); });
   card.classList.add("watching");
-  camera = { id: printer.id, card, screen, frame, note };
+  cameras.set(printer.id, camera);
   stop.focus({ preventScroll: true });
-  cameraTimer = setTimeout(() => endCamera("A imagem não chegou. Pare e tente de novo."), 40000);
+  camera.timer = setTimeout(() => endCamera(camera, "A imagem não chegou. Pare e tente de novo."), 40000);
 }
 
 function showPrinters(printers, readAt) {
   const isResting = printer => ["idle", "offline"].includes(printer.state);
-  if (camera && !printers.some(printer => printer.id === camera.id && !isResting(printer))) closeCamera();
+  for (const camera of [...cameras.values()]) if (!printers.some(printer => printer.id === camera.id && !isResting(printer))) closeCamera(camera);
   const cards = printers.map((printer, index) => {
     if (isResting(printer)) return restingCard(printer);
     const fresh = activeCard(printer, index, readAt);
-    if (camera?.id !== printer.id) return fresh;
-    const { card } = camera;
+    if (!cameras.has(printer.id)) return fresh;
+    const { card } = cameras.get(printer.id);
     for (const state of ["error", "paused", "unclear", "printing", "preparing", "busy"]) card.classList.toggle(state, state === printer.state);
     card.querySelector(".picture").replaceWith(fresh.querySelector(".picture"));
     card.querySelector(".what").replaceWith(fresh.querySelector(".what"));
@@ -317,39 +316,39 @@ function showPrinters(printers, readAt) {
   });
   const list = find("list");
   for (const old of [...list.children]) if (!cards.includes(old)) old.remove();
-  const kept = camera && cards.indexOf(camera.card);
-  if (camera) {
-    list.prepend(...cards.slice(0, kept));
-    list.append(...cards.slice(kept + 1));
-  } else {
-    list.append(...cards);
+  let next = null;
+  for (let index = cards.length - 1; index >= 0; index--) {
+    const card = cards[index];
+    card.style.order = index;
+    if (card.parentNode !== list) list.insertBefore(card, next);
+    next = card;
   }
 }
 
 addEventListener("message", async event => {
-  const frame = camera?.frame;
-  if (!frame?.isConnected || event.source !== frame.contentWindow) return;
-  const state = event.data?.camera;
+  const camera = [...cameras.values()].find(({ frame }) => frame.isConnected && frame.contentWindow === event.source);
+  if (!camera) return;
+  const { frame } = camera, state = event.data?.camera;
   if (state === "ready") {
     try {
       const answer = await fetch("/api/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ printer: camera.id }) });
       const ticket = await answer.json();
       if (!frame.isConnected) return;
-      if (answer.ok) frame.contentWindow.postMessage({ ticket }, "*"); else endCamera(ticket.error);
+      if (answer.ok) frame.contentWindow.postMessage({ ticket }, "*"); else endCamera(camera, ticket.error);
     } catch {
-      if (frame.isConnected) endCamera("O programa não está respondendo.");
+      if (frame.isConnected) endCamera(camera, "O programa não está respondendo.");
     }
   } else if (state === "live") {
-    clearTimeout(cameraTimer);
+    clearTimeout(camera.timer);
     camera.note.textContent = "";
     frame.style.visibility = "visible";
-    cameraTimer = setTimeout(() => endCamera(`A câmera parou depois de ${cameraMinutes} minutos. Pare e dê play de novo para continuar.`), cameraMinutes * 60000);
+    camera.timer = setTimeout(() => endCamera(camera, `A câmera parou depois de ${cameraMinutes} minutos. Pare e dê play de novo para continuar.`), cameraMinutes * 60000);
   } else if (state === "unsupported") {
-    endCamera("Este navegador não consegue mostrar a câmera.");
+    endCamera(camera, "Este navegador não consegue mostrar a câmera.");
   } else if (state === "ended") {
-    endCamera("A impressora encerrou a câmera.");
+    endCamera(camera, "A impressora encerrou a câmera.");
   } else if (state === "failed") {
-    endCamera(`A câmera não abriu (${event.data.detail || "sem detalhe"}). Pare e tente de novo.`);
+    endCamera(camera, `A câmera não abriu (${event.data.detail || "sem detalhe"}). Pare e tente de novo.`);
   }
 });
 
@@ -363,7 +362,7 @@ async function refresh() {
     if (!view.signed_in) {
       if (view.sign_in_url) find("open").href = view.sign_in_url;
       else fail("Falta entrar na conta Anycubic no computador principal.");
-      closeCamera();
+      for (const camera of [...cameras.values()]) closeCamera(camera);
       find("list").replaceChildren();
       shownList = "";
       find("headline").textContent = "Impressoras";
