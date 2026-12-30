@@ -73,7 +73,13 @@ The page can be installed from the browser. Browsers offer this only on `127.0.0
 
 ## Camera
 
-On the computer itself, printers that are on have a play button. It plays the camera in place of the drawing, or larger below it, through Anycubic's cloud and Agora, the video service Anycubic uses, and stops after 5 minutes. The shared address does not offer it.
+On the computer itself, printers that are on have a play button. It plays the camera in place of the drawing, or larger below it, through Anycubic's cloud and Agora, the video service Anycubic uses, and stops after 5 minutes. The shared address does not offer it, except to one computer you name:
+
+```sh
+3dprinter-status -share 192.0.2.10:8377 -camera-for 192.0.2.20
+```
+
+That computer must open the page as `http://127.0.0.1:8377/printers`, through a port forward to the shared address: browsers play the camera only there or over HTTPS. Give it a fixed IP address; whoever has that address can open the cameras.
 
 Agora's player (`web/agora.js`, unmodified) runs in a sandboxed frame that cannot reach the page, the API or the session.
 

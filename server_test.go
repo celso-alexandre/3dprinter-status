@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -256,5 +257,43 @@ func TestCameraPageIsSandboxed(t *testing.T) {
 	}
 	if policy := ask(service, "GET", "/printers", "", nil).Header().Get("Content-Security-Policy"); strings.Contains(policy, "agora") || !strings.Contains(policy, "frame-ancestors 'none'") {
 		t.Fatalf("got %s", policy)
+	}
+}
+
+func TestCameraOpensOnTheAllowedComputer(t *testing.T) {
+	source := &fakeSource{signedIn: true, printers: []anycubic.Status{{PrinterID: 1, State: anycubic.Printing}}}
+	service := &server{source: source, state: "mine", watcherAddress: netip.MustParseAddr("192.0.2.20")}
+	from := func(address string) func(*http.Request) {
+		return func(r *http.Request) { r.RemoteAddr = address }
+	}
+	for _, test := range []struct {
+		address   string
+		isAllowed bool
+	}{{"192.0.2.20:5000", true}, {"[::ffff:192.0.2.20]:5000", true}, {"192.0.2.21:5000", false}, {"nonsense", false}} {
+		opened := len(source.opened)
+		answer := askOn(service, true, "GET", "/api/printers", "", from(test.address))
+		if got := strings.Contains(answer.Body.String(), `"camera":true`); got != test.isAllowed {
+			t.Errorf("%s: camera offered: %v", test.address, got)
+		}
+		for _, path := range []string{"/camera", "/camera.js", "/agora.js"} {
+			if answer := askOn(service, true, "GET", path, "", from(test.address)); (answer.Code == http.StatusOK) != test.isAllowed {
+				t.Errorf("%s %s: got %d", test.address, path, answer.Code)
+			}
+		}
+		answer = askOn(service, true, "POST", "/api/camera", `{"printer":1}`, from(test.address))
+		if (answer.Code == http.StatusOK) != test.isAllowed || (len(source.opened) != opened) != test.isAllowed {
+			t.Errorf("%s: got %d, opened %v", test.address, answer.Code, source.opened)
+		}
+	}
+	opened := len(source.opened)
+	forged := func(r *http.Request) {
+		r.RemoteAddr = "192.0.2.20:5000"
+		r.Header.Set("Origin", "https://evil.example")
+	}
+	if answer := askOn(service, true, "POST", "/api/camera", `{"printer":1}`, forged); answer.Code != http.StatusForbidden || len(source.opened) != opened {
+		t.Errorf("another site: got %d", answer.Code)
+	}
+	if answer := askOn(service, true, "POST", "/api/sign-in", `{"address":"good"}`, from("192.0.2.20:5000")); answer.Code != http.StatusForbidden {
+		t.Errorf("sign-in: got %d", answer.Code)
 	}
 }

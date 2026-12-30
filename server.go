@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -41,15 +42,16 @@ type source interface {
 }
 
 type server struct {
-	mutex    sync.Mutex
-	source   source
-	state    string
-	printers []anycubic.Status
-	readAt   time.Time
-	triedAt  time.Time
-	failure  string
-	ended    bool
-	watch    watcher
+	mutex          sync.Mutex
+	source         source
+	state          string
+	printers       []anycubic.Status
+	readAt         time.Time
+	triedAt        time.Time
+	failure        string
+	ended          bool
+	watch          watcher
+	watcherAddress netip.Addr
 }
 
 type view struct {
@@ -173,6 +175,14 @@ func (s *server) openCamera(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, ticket)
 }
 
+func (s *server) mayWatch(isShared bool, r *http.Request) bool {
+	if !isShared {
+		return true
+	}
+	remote, err := netip.ParseAddrPort(r.RemoteAddr)
+	return err == nil && s.watcherAddress.IsValid() && remote.Addr().Unmap() == s.watcherAddress.Unmap()
+}
+
 func (s *server) handler(isShared bool) http.Handler {
 	routes := http.NewServeMux()
 	routes.Handle("GET /{$}", http.RedirectHandler("/printers", http.StatusFound))
@@ -191,15 +201,22 @@ func (s *server) handler(isShared bool) http.Handler {
 		if isShared {
 			result.SignIn = ""
 		}
-		result.Camera = result.SignedIn && !isShared
+		result.Camera = result.SignedIn && s.mayWatch(isShared, r)
 		reply(w, http.StatusOK, result)
 	})
-	if !isShared {
-		routes.HandleFunc("GET /camera", sendFile("camera.html", "text/html; charset=utf-8"))
-		routes.HandleFunc("GET /camera.js", sendFile("camera.js", "text/javascript; charset=utf-8"))
-		routes.HandleFunc("GET /agora.js", sendFile("agora.js", "text/javascript; charset=utf-8"))
-		routes.HandleFunc("POST /api/camera", s.openCamera)
+	forWatchers := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !s.mayWatch(isShared, r) {
+				http.NotFound(w, r)
+				return
+			}
+			next(w, r)
+		}
 	}
+	routes.HandleFunc("GET /camera", forWatchers(sendFile("camera.html", "text/html; charset=utf-8")))
+	routes.HandleFunc("GET /camera.js", forWatchers(sendFile("camera.js", "text/javascript; charset=utf-8")))
+	routes.HandleFunc("GET /agora.js", forWatchers(sendFile("agora.js", "text/javascript; charset=utf-8")))
+	routes.HandleFunc("POST /api/camera", forWatchers(s.openCamera))
 	routes.HandleFunc("POST /api/sign-in", func(w http.ResponseWriter, r *http.Request) {
 		if isShared || r.Host != listenAddress || r.Header.Get("Origin") != "http://"+listenAddress || r.Header.Get("Content-Type") != "application/json" {
 			reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
@@ -258,8 +275,8 @@ func listen(address string, handler http.Handler) error {
 	return listener.ListenAndServe()
 }
 
-func serve(source source, share string) error {
-	service := &server{source: source, state: anycubic.NewState()}
+func serve(source source, share string, watcherAddress netip.Addr) error {
+	service := &server{source: source, state: anycubic.NewState(), watcherAddress: watcherAddress}
 	ended := make(chan error, 2)
 	go service.keepReading()
 	go func() { ended <- listen(listenAddress, service.handler(false)) }()
