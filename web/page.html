@@ -62,6 +62,7 @@ dt, .layer { font-size: 18px; }
 .watching .picture { display: none; }
 .view { position: relative; aspect-ratio: 16 / 9; background: #0c141b; color: #e8eff5; border-radius: 4px; overflow: hidden; }
 .view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.view .again { position: absolute; inset: auto 0 14px; margin: 0 auto; width: fit-content; background: #e8eff5; color: #0c141b; }
 .view p { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; font-size: 18px; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; }
 .controls button { flex: 1 1 100px; margin: 0; background: var(--ink); color: var(--ground); }
@@ -258,12 +259,31 @@ function showAlerts() {
 }
 
 let canWatch = false, shownList = "";
-const cameraMinutes = 5, cameras = new Map();
+const awayMinutes = 5, cameras = new Map();
 
 function endCamera(camera, note) {
   clearTimeout(camera.timer);
   camera.frame.remove();
   camera.note.textContent = note;
+  camera.liveAt = 0;
+  camera.again.hidden = false;
+}
+
+function startCamera(camera) {
+  clearTimeout(camera.timer);
+  camera.frame?.remove();
+  camera.isAway = false;
+  camera.liveAt = 0;
+  camera.again.hidden = true;
+  camera.note.textContent = "Abrindo a câmera…";
+  const frame = camera.frame = document.createElement("iframe");
+  frame.title = `Câmera de ${camera.name}`;
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.allow = "autoplay";
+  frame.src = "/camera";
+  frame.style.visibility = "hidden";
+  camera.view.append(frame);
+  camera.timer = setTimeout(() => endCamera(camera, "A imagem não chegou."), 40000);
 }
 
 function closeCamera(camera) {
@@ -276,16 +296,11 @@ function closeCamera(camera) {
 
 function openCamera(printer, card) {
   if (cameras.has(printer.id)) closeCamera(cameras.get(printer.id));
-  const screen = add(card, "div", "", "screen"), view = add(screen, "div", "", "view"), note = add(view, "p", "Abrindo a câmera…");
+  const screen = add(card, "div", "", "screen"), view = add(screen, "div", "", "view"), note = add(view, "p", ""), again = add(view, "button", "Play", "again");
   note.setAttribute("role", "status");
-  const frame = document.createElement("iframe");
-  frame.title = `Câmera de ${printer.printer}`;
-  frame.setAttribute("sandbox", "allow-scripts");
-  frame.allow = "autoplay";
-  frame.src = "/camera";
-  frame.style.visibility = "hidden";
-  view.append(frame);
-  const camera = { id: printer.id, card, screen, frame, note, timer: 0 };
+  again.type = "button";
+  again.setAttribute("aria-label", `Ver de novo a câmera de ${printer.printer}`);
+  const camera = { id: printer.id, name: printer.printer, card, screen, view, note, again, frame: null, timer: 0, liveAt: 0, isAway: false };
   const controls = add(screen, "div", "", "controls");
   const stop = add(controls, "button", "Parar"), size = add(controls, "button", "Ampliar");
   stop.type = size.type = "button";
@@ -294,9 +309,22 @@ function openCamera(printer, card) {
   size.addEventListener("click", () => { size.textContent = card.classList.toggle("large") ? "Reduzir" : "Ampliar"; screen.scrollIntoView({ block: "nearest" }); });
   card.classList.add("watching");
   cameras.set(printer.id, camera);
+  again.addEventListener("click", () => { startCamera(camera); stop.focus({ preventScroll: true }); });
   stop.focus({ preventScroll: true });
-  camera.timer = setTimeout(() => endCamera(camera, "A imagem não chegou. Pare e tente de novo."), 40000);
+  startCamera(camera);
 }
+
+let awayTimer = 0;
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(awayTimer);
+  if (document.hidden) {
+    awayTimer = setTimeout(() => {
+      for (const camera of cameras.values()) if (camera.frame.isConnected) { endCamera(camera, ""); camera.isAway = true; }
+    }, awayMinutes * 60000);
+    return;
+  }
+  for (const camera of cameras.values()) if (camera.isAway) startCamera(camera);
+});
 
 function showPrinters(printers, readAt) {
   const isResting = printer => ["idle", "offline"].includes(printer.state);
@@ -342,13 +370,14 @@ addEventListener("message", async event => {
     clearTimeout(camera.timer);
     camera.note.textContent = "";
     frame.style.visibility = "visible";
-    camera.timer = setTimeout(() => endCamera(camera, `A câmera parou depois de ${cameraMinutes} minutos. Pare e dê play de novo para continuar.`), cameraMinutes * 60000);
+    camera.liveAt = Date.now();
   } else if (state === "unsupported") {
     endCamera(camera, "Este navegador não consegue mostrar a câmera.");
   } else if (state === "ended") {
-    endCamera(camera, "A impressora encerrou a câmera.");
+    if (camera.liveAt && Date.now() - camera.liveAt >= 60000) startCamera(camera);
+    else endCamera(camera, "A impressora encerrou a câmera.");
   } else if (state === "failed") {
-    endCamera(camera, `A câmera não abriu (${event.data.detail || "sem detalhe"}). Pare e tente de novo.`);
+    endCamera(camera, `A câmera não abriu (${event.data.detail || "sem detalhe"}).`);
   }
 });
 
