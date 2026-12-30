@@ -44,7 +44,7 @@ const (
 )
 
 type Status struct {
-	PrinterID   int64   `json:"-"`
+	PrinterID   int64   `json:"id"`
 	JobID       int64   `json:"-"`
 	Printer     string  `json:"printer"`
 	Model       int64   `json:"model"`

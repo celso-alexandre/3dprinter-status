@@ -16,6 +16,7 @@ import (
 type fakeSource struct {
 	signedIn bool
 	reads    int
+	opened   []int64
 	printers []anycubic.Status
 	err      error
 }
@@ -28,6 +29,10 @@ func (f *fakeSource) SignIn(_ context.Context, address, _ string) error {
 	}
 	f.signedIn, f.err = true, nil
 	return nil
+}
+func (f *fakeSource) OpenCamera(_ context.Context, printerID int64) (anycubic.Ticket, error) {
+	f.opened = append(f.opened, printerID)
+	return anycubic.Ticket{Channel: "secret channel"}, f.err
 }
 func (f *fakeSource) Status(context.Context) ([]anycubic.Status, error) {
 	f.reads++
@@ -198,5 +203,58 @@ func TestAlertsReachEveryReader(t *testing.T) {
 		if got := status(t, service); len(got.Alerts) != 1 || got.Alerts[0].Kind != "finished" || got.Alerts[0].Printer != "Four" {
 			t.Fatalf("got %+v", got.Alerts)
 		}
+	}
+}
+
+func TestCameraOpensOnlyOnThisComputer(t *testing.T) {
+	source := &fakeSource{signedIn: true, printers: []anycubic.Status{{PrinterID: 1, State: anycubic.Printing}, {PrinterID: 2, State: anycubic.Offline}}}
+	service := &server{source: source, state: "mine"}
+	if got := status(t, service); !got.Camera {
+		t.Fatal("no camera on this computer")
+	}
+	if answer := askOn(service, true, "GET", "/api/printers", "", nil); strings.Contains(answer.Body.String(), `"camera"`) {
+		t.Fatal("camera offered to the network")
+	}
+	for _, path := range []string{"/camera", "/camera.js", "/agora.js"} {
+		if answer := askOn(service, true, "GET", path, "", nil); answer.Code != http.StatusNotFound {
+			t.Errorf("network got %s: %d", path, answer.Code)
+		}
+		if answer := ask(service, "GET", path, "", nil); answer.Code != http.StatusOK {
+			t.Errorf("%s: got %d", path, answer.Code)
+		}
+	}
+	if answer := askOn(service, true, "POST", "/api/camera", `{"printer":1}`, nil); answer.Code == http.StatusOK {
+		t.Error("the network opened a camera")
+	}
+	for name, change := range map[string]func(*http.Request){
+		"another site": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"sandbox":      func(r *http.Request) { r.Header.Set("Origin", "null") },
+		"another name": func(r *http.Request) { r.Host = "computer.lan:8377" },
+	} {
+		if answer := ask(service, "POST", "/api/camera", `{"printer":1}`, change); answer.Code != http.StatusForbidden {
+			t.Errorf("%s: got %d", name, answer.Code)
+		}
+	}
+	for _, printer := range []string{"2", "3"} {
+		if answer := ask(service, "POST", "/api/camera", `{"printer":`+printer+`}`, nil); answer.Code != http.StatusConflict {
+			t.Errorf("printer %s: got %d", printer, answer.Code)
+		}
+	}
+	if len(source.opened) != 0 {
+		t.Fatalf("opened %v", source.opened)
+	}
+	if answer := ask(service, "POST", "/api/camera", `{"printer":1}`, nil); answer.Code != http.StatusOK || len(source.opened) != 1 {
+		t.Fatalf("got %d, opened %v", answer.Code, source.opened)
+	}
+}
+
+func TestCameraPageIsSandboxed(t *testing.T) {
+	service := &server{source: &fakeSource{}, state: "mine"}
+	policy := ask(service, "GET", "/camera", "", nil).Header().Get("Content-Security-Policy")
+	if !strings.Contains(policy, "sandbox allow-scripts;") || strings.Contains(policy, "allow-same-origin") || strings.Contains(policy, "connect-src 'self'") {
+		t.Fatalf("got %s", policy)
+	}
+	if policy := ask(service, "GET", "/printers", "", nil).Header().Get("Content-Security-Policy"); strings.Contains(policy, "agora") || !strings.Contains(policy, "frame-ancestors 'none'") {
+		t.Fatalf("got %s", policy)
 	}
 }

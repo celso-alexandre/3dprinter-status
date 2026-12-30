@@ -1,0 +1,3 @@
+agora-rtc-sdk-ng 4.25.0, file AgoraRTC_N-production.min.js, unmodified, from https://registry.npmjs.org/agora-rtc-sdk-ng
+Copyright Agora Inc. MIT license, as declared in its package.json.
+Bundles axios (MIT), ua-parser-js (MIT), webrtc-adapter (BSD-3-Clause), pako (MIT and Zlib), formdata-polyfill (MIT) and core-js (MIT).

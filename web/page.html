@@ -55,6 +55,16 @@ dt, .layer { font-size: 18px; }
 .alert > div { min-width: 0; overflow-wrap: anywhere; }
 .alert strong { display: block; font-size: 26px; line-height: 1.15; font-weight: 700; }
 .alert button { flex: none; margin: 0; background: var(--ink); color: var(--ground); }
+.picture { position: relative; flex: none; display: grid; }
+.play { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--ground); border: 4px solid var(--ground); }
+.active .play svg { width: 26px; height: 26px; fill: currentColor; margin-left: 4px; }
+dialog { width: min(960px, calc(100vw - 32px)); max-width: none; border: 0; border-radius: 6px; padding: 0; background: var(--card); color: var(--text); }
+dialog::backdrop { background: rgb(8 14 20 / .75); }
+.bar { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 14px 14px 14px 22px; }
+.bar button { margin: 0; }
+.screen { position: relative; aspect-ratio: 16 / 9; background: #0c141b; color: #e8eff5; }
+.screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.screen p { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
 #failure { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 14px 20px; }
 #enter { background: var(--card); border-radius: 6px; padding: 24px 28px; max-width: 620px; display: grid; gap: 18px; }
 ol { margin: 0; padding-left: 24px; display: grid; gap: 16px; }
@@ -81,6 +91,10 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
 <section id="list" aria-label="Impressoras"></section>
 <p><button id="notify" hidden>Avisar também fora da página</button> <button id="install" hidden>Instalar aplicativo</button></p>
 </main>
+<dialog id="camera" aria-labelledby="camera-name">
+<div class="bar"><h2 id="camera-name"></h2><button type="button" id="camera-close">Fechar câmera</button></div>
+<div class="screen" id="screen"><p id="camera-note" role="status"></p></div>
+</dialog>
 <template id="drawing">
 <svg viewBox="0 0 200 200" role="img">
 <defs><clipPath><rect x="0" width="200"/></clipPath></defs>
@@ -141,7 +155,16 @@ function drawing(printer, index) {
 function activeCard(printer, index, readAt) {
   const box = document.createElement("article");
   box.className = `active ${printer.state}`;
-  box.append(drawing(printer, index));
+  const picture = add(box, "div", "", "picture");
+  picture.append(drawing(printer, index));
+  if (canWatch) {
+    const play = add(picture, "button", "", "play");
+    play.type = "button";
+    play.dataset.printer = printer.id;
+    play.setAttribute("aria-label", `Ver câmera de ${printer.printer}`);
+    play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l17 10L4 22z"/></svg>';
+    play.addEventListener("click", () => openCamera(printer));
+  }
   const what = add(box, "div", "", "what");
   add(what, "h2", printer.printer);
   const problem = printer.state === "error" && problemOf(printer);
@@ -228,6 +251,59 @@ function showAlerts() {
   }
 }
 
+let canWatch = false, shownList = "", cameraTimer = 0;
+const cameraMinutes = 5;
+
+function endCamera(note) {
+  clearTimeout(cameraTimer);
+  find("screen").querySelector("iframe")?.remove();
+  find("camera-note").textContent = note || "";
+}
+
+function openCamera(printer) {
+  endCamera("Abrindo a câmera…");
+  find("camera-name").textContent = printer.printer;
+  if (!find("camera").open) find("camera").showModal();
+  const frame = document.createElement("iframe");
+  frame.title = `Câmera de ${printer.printer}`;
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.allow = "autoplay";
+  frame.src = "/camera";
+  frame.style.visibility = "hidden";
+  frame.dataset.printer = printer.id;
+  find("screen").append(frame);
+  cameraTimer = setTimeout(() => endCamera("A imagem não chegou. Feche e tente de novo."), 40000);
+}
+
+addEventListener("message", async event => {
+  const frame = find("screen").querySelector("iframe");
+  if (!frame || event.source !== frame.contentWindow) return;
+  const state = event.data?.camera;
+  if (state === "ready") {
+    try {
+      const answer = await fetch("/api/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ printer: Number(frame.dataset.printer) }) });
+      const ticket = await answer.json();
+      if (!frame.isConnected) return;
+      if (answer.ok) frame.contentWindow.postMessage({ ticket }, "*"); else endCamera(ticket.error);
+    } catch {
+      if (frame.isConnected) endCamera("O programa não está respondendo.");
+    }
+  } else if (state === "live") {
+    clearTimeout(cameraTimer);
+    find("camera-note").textContent = "";
+    frame.style.visibility = "visible";
+    cameraTimer = setTimeout(() => endCamera(`A câmera parou depois de ${cameraMinutes} minutos. Feche e dê play de novo para continuar.`), cameraMinutes * 60000);
+  } else if (state === "unsupported") {
+    endCamera("Este navegador não consegue mostrar a câmera.");
+  } else if (state === "ended") {
+    endCamera("A impressora encerrou a câmera.");
+  } else if (state === "failed") {
+    endCamera(`A câmera não abriu (${event.data.detail || "sem detalhe"}). Feche e tente de novo.`);
+  }
+});
+find("camera-close").addEventListener("click", () => find("camera").close());
+find("camera").addEventListener("close", () => endCamera());
+
 async function refresh() {
   try {
     const answer = await fetch("/api/printers");
@@ -239,6 +315,7 @@ async function refresh() {
       if (view.sign_in_url) find("open").href = view.sign_in_url;
       else fail("Falta entrar na conta Anycubic no computador principal.");
       find("list").replaceChildren();
+      shownList = "";
       find("headline").textContent = "Impressoras";
       find("when").textContent = "";
       return;
@@ -247,7 +324,12 @@ async function refresh() {
     alerts = view.alerts || [];
     showAlerts();
     printers.sort(byErrorThenName);
-    find("list").replaceChildren(...printers.map((printer, index) => ["idle", "offline"].includes(printer.state) ? restingCard(printer) : activeCard(printer, index, view.read_at)));
+    canWatch = Boolean(view.camera) && isSecureContext;
+    const list = JSON.stringify([printers, canWatch, new Date().toDateString()]);
+    const focused = document.activeElement?.dataset?.printer;
+    if (list !== shownList) find("list").replaceChildren(...printers.map((printer, index) => ["idle", "offline"].includes(printer.state) ? restingCard(printer) : activeCard(printer, index, view.read_at)));
+    if (list !== shownList && focused) find("list").querySelector(`[data-printer="${focused}"]`)?.focus();
+    shownList = list;
     if (view.read_at) {
       const headline = printers.length ? headlineOf(printers) : "Nenhuma impressora nesta conta";
       if (find("headline").textContent !== headline) find("headline").textContent = headline;

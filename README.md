@@ -71,11 +71,17 @@ Anyone on that network can then read printer names, file names and progress. The
 
 The page can be installed from the browser. Browsers offer this only on `127.0.0.1` or over HTTPS; over plain HTTP, phones can still add a shortcut to the home screen.
 
+## Camera
+
+On the computer itself, printers that are on have a play button. It opens the printer's camera through Anycubic's cloud and Agora, the video service Anycubic uses, and stops after 5 minutes. The shared address does not offer it.
+
+Agora's player (`web/agora.js`, unmodified) runs in a sandboxed frame that cannot reach the page, the API or the session.
+
 ## Security
 
-- No code to print, pause, stop or change anything
+- No code to print, pause, stop or change anything. The only command it can send opens the camera
 - The session is kept in `~/.config/anycubic-status/session.json`, mode 0600, and never logged. It can control the printers, so treat it as a password
-- Talks only to `cloud-universe.anycubic.com`
+- The program talks only to `cloud-universe.anycubic.com`; the browser also talks to Agora while a camera is open
 - No dependencies
 
 ## Credits

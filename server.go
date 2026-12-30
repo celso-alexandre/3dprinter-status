@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,12 @@ const (
 	readTimeout   = 20 * time.Second
 )
 
+const (
+	pagePolicy   = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+	videoHosts   = "https://*.agora.io:* wss://*.agora.io:* https://*.sd-rtn.com:* wss://*.sd-rtn.com:* https://*.rtesvc.com:* wss://*.rtesvc.com:* https://*.rtnsvc.com:* wss://*.rtnsvc.com:* https://*.realtimemesh.com:* wss://*.realtimemesh.com:* https://*.sdrtnsvc.com:* wss://*.sdrtnsvc.com:*"
+	cameraPolicy = "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src http://" + listenAddress + "/agora.js http://" + listenAddress + "/camera.js; worker-src blob:; media-src blob:; connect-src " + videoHosts + "; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+)
+
 //go:embed web
 var web embed.FS
 
@@ -30,6 +37,7 @@ type source interface {
 	Expires() time.Time
 	SignIn(ctx context.Context, address, state string) error
 	Status(ctx context.Context) ([]anycubic.Status, error)
+	OpenCamera(ctx context.Context, printerID int64) (anycubic.Ticket, error)
 }
 
 type server struct {
@@ -46,6 +54,7 @@ type server struct {
 
 type view struct {
 	SignedIn bool              `json:"signed_in"`
+	Camera   bool              `json:"camera,omitempty"`
 	SignIn   string            `json:"sign_in_url,omitempty"`
 	Printers []anycubic.Status `json:"printers"`
 	Alerts   []alert           `json:"alerts"`
@@ -132,6 +141,38 @@ func sendFile(name, kind string) http.HandlerFunc {
 	}
 }
 
+func (s *server) openCamera(w http.ResponseWriter, r *http.Request) {
+	if r.Host != listenAddress || r.Header.Get("Origin") != "http://"+listenAddress || r.Header.Get("Content-Type") != "application/json" {
+		reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
+		return
+	}
+	var body struct {
+		Printer int64 `json:"printer"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body) != nil {
+		reply(w, http.StatusBadRequest, map[string]string{"error": "Impressora inválida."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), readTimeout)
+	defer cancel()
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	isOnline := slices.ContainsFunc(s.printers, func(status anycubic.Status) bool {
+		return status.PrinterID == body.Printer && status.State != anycubic.Offline
+	})
+	if !isOnline {
+		reply(w, http.StatusConflict, map[string]string{"error": "A impressora está desligada."})
+		return
+	}
+	ticket, err := s.source.OpenCamera(ctx, body.Printer)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "anycubic-status: camera:", err)
+		reply(w, http.StatusBadGateway, map[string]string{"error": "A Anycubic não abriu a câmera. Se ela está aberta no celular ou no slicer, feche lá e tente de novo."})
+		return
+	}
+	reply(w, http.StatusOK, ticket)
+}
+
 func (s *server) handler(isShared bool) http.Handler {
 	routes := http.NewServeMux()
 	routes.Handle("GET /{$}", http.RedirectHandler("/printers", http.StatusFound))
@@ -150,8 +191,15 @@ func (s *server) handler(isShared bool) http.Handler {
 		if isShared {
 			result.SignIn = ""
 		}
+		result.Camera = result.SignedIn && !isShared
 		reply(w, http.StatusOK, result)
 	})
+	if !isShared {
+		routes.HandleFunc("GET /camera", sendFile("camera.html", "text/html; charset=utf-8"))
+		routes.HandleFunc("GET /camera.js", sendFile("camera.js", "text/javascript; charset=utf-8"))
+		routes.HandleFunc("GET /agora.js", sendFile("agora.js", "text/javascript; charset=utf-8"))
+		routes.HandleFunc("POST /api/camera", s.openCamera)
+	}
 	routes.HandleFunc("POST /api/sign-in", func(w http.ResponseWriter, r *http.Request) {
 		if isShared || r.Host != listenAddress || r.Header.Get("Origin") != "http://"+listenAddress || r.Header.Get("Content-Type") != "application/json" {
 			reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
@@ -179,7 +227,11 @@ func (s *server) handler(isShared bool) http.Handler {
 			return
 		}
 		header := w.Header()
-		header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		policy := pagePolicy
+		if r.URL.Path == "/camera" {
+			policy = cameraPolicy
+		}
+		header.Set("Content-Security-Policy", policy)
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Cache-Control", "no-store")

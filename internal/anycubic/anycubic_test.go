@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,6 +101,8 @@ type cloud struct {
 	token     string
 	exchanges int
 	refuseAll bool
+	camera    string
+	order     string
 	paths     map[string]int
 }
 
@@ -133,6 +136,10 @@ func (c *cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"code":1,"data":[{"id":7,"name":"Four","machine_type":20030,"device_status":1,"is_printing":2},{"id":8,"name":"Seven","machine_type":20030,"device_status":1,"is_printing":1}]}`))
 	case pathJobs:
 		w.Write([]byte(`{"code":1,"data":[{"id":3,"printer_id":7,"gcode_name":"new.gcode","print_status":1,"pause":1,"progress":43,"remain_time":61,"reason":0,"settings":"{\"curr_layer\":5,\"total_layers\":9}"},{"id":2,"printer_id":7,"gcode_name":"old.gcode","print_status":2}]}`))
+	case pathOrder:
+		body, _ := io.ReadAll(r.Body)
+		c.order = string(body)
+		w.Write([]byte(c.camera))
 	case pathJob:
 		w.Write([]byte(`{"code":1,"data":{"id":3,"reason_id":10402}}`))
 	default:
@@ -248,5 +255,25 @@ func TestStoreIsPrivate(t *testing.T) {
 	}
 	if got, err := Load(path); err != nil || got != want {
 		t.Fatalf("round trip failed: %v", err)
+	}
+}
+
+func TestOpenCamera(t *testing.T) {
+	session := Session{AccessToken: "account", Token: "fresh"}
+	good := `{"code":1,"data":{"shengwang":{"appid":"app","channel":"room","rtc_token":"pass","client_uid":"12","uid":34,"encryption_mode":"AES_256_GCM2","encryption_key":"key","encryption_kdf_salt":"c2FsdA=="}}}`
+	fake := &cloud{token: "fresh", camera: good}
+	client, _ := start(t, fake, session)
+	ticket, err := client.OpenCamera(context.Background(), 7)
+	if err != nil || ticket != (Ticket{AppID: "app", Channel: "room", Token: "pass", ViewerUID: 12, PrinterUID: 34, Mode: "aes-256-gcm2", Key: "key", Salt: "c2FsdA=="}) {
+		t.Fatalf("got %+v, %v", ticket, err)
+	}
+	if fake.order != `{"order_id":"1001","printer_id":7,"shengwang_rtc_support":true}` {
+		t.Fatalf("sent %s", fake.order)
+	}
+	for _, bad := range []string{`{"code":1,"data":{"msgid":"x"}}`, strings.Replace(good, `"encryption_key":"key",`, "", 1)} {
+		fake.camera = bad
+		if _, err := client.OpenCamera(context.Background(), 7); !errors.Is(err, ErrNoCamera) {
+			t.Fatalf("got %v", err)
+		}
 	}
 }
