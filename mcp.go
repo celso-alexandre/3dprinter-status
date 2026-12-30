@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/celso-alexandre/anycubic-status/internal/anycubic"
+	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
 const (
@@ -91,7 +91,7 @@ func toolAnswer(text string, isError bool) map[string]any {
 func (s *server) runTool(ctx context.Context) map[string]any {
 	current := s.view(ctx)
 	if !current.SignedIn {
-		return toolAnswer("Not signed in to Anycubic. Someone must open http://"+listenAddress+"/printers on the computer that runs anycubic-status and sign in.", true)
+		return toolAnswer("Not signed in to Anycubic. Someone must open http://"+listenAddress+"/printers on the computer that runs 3dprinter-status and sign in.", true)
 	}
 	text, err := json.Marshal(readingOf(current, time.Now()))
 	if err != nil {
@@ -125,7 +125,7 @@ func (s *server) mcp(w http.ResponseWriter, r *http.Request) {
 		answer.Result = map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]string{"name": "anycubic-status", "version": "1"},
+			"serverInfo":      map[string]string{"name": "3dprinter-status", "version": "1"},
 		}
 	case "ping":
 		answer.Result = map[string]any{}

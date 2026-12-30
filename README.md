@@ -1,4 +1,4 @@
-# anycubic-status
+# 3dprinter-status
 
 A small, read-only status page and API for Anycubic printers that stay on the Anycubic cloud. **LAN Mode stays off, and the phone app keeps working.**
 
@@ -11,8 +11,8 @@ Read correctly from four real Kobra X. How errors look while they happen is not 
 ## Use
 
 ```sh
-go install github.com/celso-alexandre/anycubic-status@latest
-anycubic-status
+go install github.com/celso-alexandre/3dprinter-status@latest
+3dprinter-status
 ```
 
 Open http://127.0.0.1:8377/printers and follow the sign-in steps. You sign in on Anycubic's own page; this program never sees your password. A sign-in lasts about 90 days, and may end the slicer's session on the same account.
@@ -62,7 +62,7 @@ claude mcp add --transport http --scope user printers http://127.0.0.1:8377/mcp
 It listens on `127.0.0.1` only. To share the page, the API and the MCP server, add an address of this computer:
 
 ```sh
-anycubic-status -share 192.0.2.10:8377
+3dprinter-status -share 192.0.2.10:8377
 ```
 
 Anyone on that network can then read printer names, file names and progress. The shared address is read-only: signing in works only on the computer itself. Never open it to the internet.

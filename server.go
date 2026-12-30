@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/celso-alexandre/anycubic-status/internal/anycubic"
+	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
 const (
@@ -77,7 +77,7 @@ func (s *server) view(ctx context.Context) view {
 			s.ended, s.failure = true, "A sessão terminou. Entre de novo."
 			return view{SignIn: anycubic.SignInURL(s.state), Failure: s.failure}
 		case err != nil:
-			fmt.Fprintln(os.Stderr, "anycubic-status:", err)
+			fmt.Fprintln(os.Stderr, "3dprinter-status:", err)
 			s.failure = "Sem resposta da Anycubic. Tentando de novo em 30 segundos."
 		default:
 			s.printers, s.readAt, s.failure = printers, s.triedAt, ""
@@ -166,7 +166,7 @@ func (s *server) openCamera(w http.ResponseWriter, r *http.Request) {
 	}
 	ticket, err := s.source.OpenCamera(ctx, body.Printer)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "anycubic-status: camera:", err)
+		fmt.Fprintln(os.Stderr, "3dprinter-status: camera:", err)
 		reply(w, http.StatusBadGateway, map[string]string{"error": "A Anycubic não abriu a câmera. Se ela está aberta no celular ou no slicer, feche lá e tente de novo."})
 		return
 	}
@@ -215,7 +215,7 @@ func (s *server) handler(isShared bool) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
 		if err := s.signIn(ctx, body.Address); err != nil {
-			fmt.Fprintln(os.Stderr, "anycubic-status: sign-in:", err)
+			fmt.Fprintln(os.Stderr, "3dprinter-status: sign-in:", err)
 			reply(w, http.StatusBadGateway, map[string]string{"error": explain(err)})
 			return
 		}

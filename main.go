@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/celso-alexandre/anycubic-status/internal/anycubic"
+	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
 func run() error {
@@ -17,7 +17,7 @@ func run() error {
 	}
 	session, err := anycubic.Load(path)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "anycubic-status:", err)
+		fmt.Fprintln(os.Stderr, "3dprinter-status:", err)
 	}
 	save := func(session anycubic.Session) error { return anycubic.Save(path, session) }
 	return serve(anycubic.New(session, save), *share)
@@ -25,7 +25,7 @@ func run() error {
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "anycubic-status:", err)
+		fmt.Fprintln(os.Stderr, "3dprinter-status:", err)
 		os.Exit(1)
 	}
 }

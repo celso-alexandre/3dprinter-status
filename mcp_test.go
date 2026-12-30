@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/celso-alexandre/anycubic-status/internal/anycubic"
+	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
 func askTool(t *testing.T, service *server, body string) (int, string, map[string]any) {

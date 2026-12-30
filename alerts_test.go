@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/celso-alexandre/anycubic-status/internal/anycubic"
+	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
 func TestAlerts(t *testing.T) {

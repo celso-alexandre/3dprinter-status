@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/celso-alexandre/anycubic-status/internal/anycubic"
+	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
 const (

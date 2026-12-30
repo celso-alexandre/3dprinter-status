@@ -2,7 +2,7 @@
 Description=Anycubic printer status
 
 [Service]
-ExecStart=%h/.local/bin/anycubic-status
+ExecStart=%h/.local/bin/3dprinter-status
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=yes
