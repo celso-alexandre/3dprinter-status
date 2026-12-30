@@ -44,6 +44,8 @@ const (
 )
 
 type Status struct {
+	PrinterID   int64   `json:"-"`
+	JobID       int64   `json:"-"`
 	Printer     string  `json:"printer"`
 	Model       int64   `json:"model"`
 	State       State   `json:"state"`
@@ -160,11 +162,13 @@ func hasRunningJob(machine printer, latest *job) bool {
 
 func statusOf(machine printer, latest *job) Status {
 	result := Status{
-		Printer: machine.Name,
-		Model:   int64(machine.MachineType),
-		Raw:     Raw{DeviceStatus: int64(machine.DeviceStatus), IsPrinting: int64(machine.IsPrinting)},
+		PrinterID: int64(machine.ID),
+		Printer:   machine.Name,
+		Model:     int64(machine.MachineType),
+		Raw:       Raw{DeviceStatus: int64(machine.DeviceStatus), IsPrinting: int64(machine.IsPrinting)},
 	}
 	if latest != nil {
+		result.JobID = int64(latest.ID)
 		result.File = string(latest.File)
 		result.Percent = int64(latest.Percent)
 		result.Layer, result.Layers = int64(latest.Settings.Layer), int64(latest.Settings.Layers)

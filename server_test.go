@@ -16,6 +16,7 @@ import (
 type fakeSource struct {
 	signedIn bool
 	reads    int
+	printers []anycubic.Status
 	err      error
 }
 
@@ -30,6 +31,9 @@ func (f *fakeSource) SignIn(_ context.Context, address, _ string) error {
 }
 func (f *fakeSource) Status(context.Context) ([]anycubic.Status, error) {
 	f.reads++
+	if f.printers != nil {
+		return f.printers, f.err
+	}
 	return []anycubic.Status{{Printer: "Four", State: anycubic.Printing}}, f.err
 }
 
@@ -180,6 +184,19 @@ func TestFontsAreServed(t *testing.T) {
 		answer := askOn(service, true, "GET", path, "", nil)
 		if !strings.Contains(page, path) || answer.Code != http.StatusOK || !strings.HasPrefix(answer.Body.String(), "wOF2") {
 			t.Errorf("%s: got %d", path, answer.Code)
+		}
+	}
+}
+
+func TestAlertsReachEveryReader(t *testing.T) {
+	source := &fakeSource{signedIn: true, printers: []anycubic.Status{{PrinterID: 1, JobID: 5, Printer: "Four", State: anycubic.Printing}}}
+	service := &server{source: source, state: "mine"}
+	status(t, service)
+	source.printers = []anycubic.Status{{PrinterID: 1, JobID: 5, Printer: "Four", State: anycubic.Idle, Outcome: anycubic.Finished}}
+	service.triedAt = time.Time{}
+	for range 2 {
+		if got := status(t, service); len(got.Alerts) != 1 || got.Alerts[0].Kind != "finished" || got.Alerts[0].Printer != "Four" {
+			t.Fatalf("got %+v", got.Alerts)
 		}
 	}
 }

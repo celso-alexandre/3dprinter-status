@@ -1,0 +1,77 @@
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/celso-alexandre/anycubic-status/internal/anycubic"
+)
+
+const (
+	mostAlerts = 50
+	alertAge   = 48 * time.Hour
+)
+
+type alert struct {
+	ID       string `json:"id"`
+	At       int64  `json:"at"`
+	Kind     string `json:"kind"`
+	Printer  string `json:"printer"`
+	File     string `json:"file,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	ReasonID int64  `json:"reason_id,omitempty"`
+}
+
+type lastSeen struct {
+	job       int64
+	hasEnded  bool
+	isInError bool
+}
+
+type watcher struct {
+	seen   map[int64]lastSeen
+	alerts []alert
+	count  int
+}
+
+func (w *watcher) add(kind string, status anycubic.Status, now time.Time) {
+	w.count++
+	w.alerts = append(w.alerts, alert{
+		ID: fmt.Sprintf("%d-%d", now.UnixMilli(), w.count), At: now.Unix(), Kind: kind,
+		Printer: status.Printer, File: status.File, Reason: status.Reason, ReasonID: status.ReasonID,
+	})
+}
+
+func (w *watcher) look(printers []anycubic.Status, now time.Time) {
+	if w.seen == nil {
+		w.seen = map[int64]lastSeen{}
+	}
+	for _, status := range printers {
+		before, isKnown := w.seen[status.PrinterID]
+		current := lastSeen{job: before.job, hasEnded: before.hasEnded, isInError: before.isInError}
+		switch status.State {
+		case anycubic.Error:
+			if !before.isInError {
+				w.add("error", status, now)
+			}
+			current.isInError = true
+		case anycubic.Offline, anycubic.Unclear:
+		default:
+			current.isInError = false
+		}
+		if status.JobID >= before.job && status.JobID != 0 {
+			hasEnded := status.Outcome != anycubic.NoOutcome
+			isNews := hasEnded && (status.JobID != before.job || !before.hasEnded)
+			if isKnown && isNews && (status.Outcome == anycubic.Finished || status.Outcome == anycubic.Failed) {
+				w.add(string(status.Outcome), status, now)
+			}
+			current.job, current.hasEnded = status.JobID, hasEnded
+		}
+		w.seen[status.PrinterID] = current
+	}
+	first := max(0, len(w.alerts)-mostAlerts)
+	for first < len(w.alerts) && now.Sub(time.Unix(w.alerts[first].At, 0)) > alertAge {
+		first++
+	}
+	w.alerts = append([]alert{}, w.alerts[first:]...)
+}

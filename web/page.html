@@ -13,7 +13,7 @@
 @font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(/font/regular.woff2) format("woff2"); }
 @font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(/font/semibold.woff2) format("woff2"); }
 @font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url(/font/bold.woff2) format("woff2"); }
-:root { color-scheme: light dark; --back: #dfe6ec; --text: #14212e; --soft: #465665; --line: #8496a6; --card: #fff; --plastic: #1c5fc4; --wait: #ffd667; --wait-ink: #2b2100; --wait-plastic: #7a5600; --bad: #b2350b; --bad-ink: #fff; --bad-plastic: #ffc9a8; --button: #14212e; --button-ink: #fff; }
+:root { color-scheme: light dark; --back: #dfe6ec; --text: #14212e; --soft: #465665; --line: #8496a6; --card: #fff; --plastic: #1c5fc4; --wait: #ffd667; --wait-ink: #2b2100; --wait-plastic: #7a5600; --bad: #b2350b; --bad-ink: #fff; --bad-plastic: #ffc9a8; --done: #12583b; --done-ink: #fff; --button: #14212e; --button-ink: #fff; }
 @media (prefers-color-scheme: dark) { :root { --back: #15212c; --text: #e8eff5; --soft: #a9b9c7; --line: #566a7b; --card: #243545; --plastic: #7db2ff; --wait: #5a4200; --wait-ink: #ffe9ad; --wait-plastic: #ffc93c; --button: #e8eff5; --button-ink: #15212c; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -47,6 +47,13 @@ dt, .layer { font-size: 18px; }
 .resting h2 { flex: 0 1 210px; }
 .resting .state { flex: 0 0 150px; font-size: 32px; line-height: 1.2; }
 .resting .soft { flex: 1 1 240px; overflow-wrap: anywhere; }
+#alerts { display: grid; gap: 12px; }
+#alerts:empty { display: none; }
+.alert { --ground: var(--done); --ink: var(--done-ink); background: var(--ground); color: var(--ink); border-radius: 6px; padding: 14px 14px 14px clamp(16px, 2.4vw, 26px); display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.alert.error, .alert.failed { --ground: var(--bad); --ink: var(--bad-ink); }
+.alert > div { min-width: 0; overflow-wrap: anywhere; }
+.alert strong { display: block; font-size: 26px; line-height: 1.15; font-weight: 700; }
+.alert button { flex: none; margin: 0; background: var(--ink); color: var(--ground); }
 #failure { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 14px 20px; }
 #enter { background: var(--card); border-radius: 6px; padding: 24px 28px; max-width: 620px; display: grid; gap: 18px; }
 ol { margin: 0; padding-left: 24px; display: grid; gap: 16px; }
@@ -59,6 +66,7 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
 <body>
 <main>
 <header><h1 id="headline" aria-live="polite">Impressoras</h1><p class="soft" id="when"></p></header>
+<section id="alerts" aria-label="Avisos" aria-live="assertive"></section>
 <p id="failure" role="alert" hidden></p>
 <form id="enter" hidden>
   <h2>Entrar na conta Anycubic</h2>
@@ -70,7 +78,7 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
   <div><button id="send">Entrar</button></div>
 </form>
 <section id="list" aria-label="Impressoras"></section>
-<p><button id="install" hidden>Instalar aplicativo</button></p>
+<p><button id="notify" hidden>Avisar também fora da página</button> <button id="install" hidden>Instalar aplicativo</button></p>
 </main>
 <template id="drawing">
 <svg viewBox="0 0 200 200" role="img">
@@ -171,6 +179,53 @@ function restingCard(printer) {
   return box;
 }
 
+const readClosed = () => { try { return JSON.parse(localStorage.getItem("closed-alerts")) || []; } catch { return []; } };
+let closed = readClosed(), alerts = [], announced = new Set();
+const canNotify = () => isSecureContext && "Notification" in window;
+
+function alertWords(alert) {
+  if (alert.kind === "finished") return `${alert.printer} terminou`;
+  const problem = problemOf(alert);
+  if (alert.kind === "failed") return `${alert.printer}: a impressão falhou${problem ? ` (${problem[0].toLowerCase()})` : ""}`;
+  return `${alert.printer}: ${problem ? problem[0].toLowerCase() : "parou com erro"}`;
+}
+
+function closeAlert(id) {
+  closed = [...readClosed().filter(old => old !== id), id].slice(-200);
+  try { localStorage.setItem("closed-alerts", JSON.stringify(closed)); } catch {}
+  showAlerts();
+}
+
+function showAlerts() {
+  const open = alerts.filter(alert => !closed.includes(alert.id)).reverse();
+  document.title = open.length ? `(${open.length}) ${alertWords(open[0])}` : "Impressoras";
+  const shown = [...find("alerts").children].map(box => box.dataset.id).join();
+  if (shown === open.map(alert => alert.id).join()) return;
+  find("alerts").replaceChildren(...open.map(alert => {
+    const box = document.createElement("article");
+    box.className = `alert ${alert.kind}`;
+    box.dataset.id = alert.id;
+    const words = add(box, "div", "");
+    add(words, "strong", alertWords(alert));
+    const at = new Date(alert.at * 1000), isToday = at.toDateString() === new Date().toDateString();
+    const when = isToday ? `às ${hour(at)}` : `${at.toLocaleDateString("pt-BR", { weekday: "long" })} às ${hour(at)}`;
+    add(words, "span", [when, alert.file].filter(Boolean).join(", "));
+    const button = add(box, "button", "Fechar");
+    button.type = "button";
+    button.setAttribute("aria-label", `Fechar aviso: ${alertWords(alert)}`);
+    button.addEventListener("click", () => closeAlert(alert.id));
+    return box;
+  }));
+  if (!canNotify() || Notification.permission !== "granted") return;
+  for (const alert of open.filter(alert => !announced.has(alert.id))) {
+    announced.add(alert.id);
+    try {
+      const note = new Notification(alertWords(alert), { body: alert.file || "", tag: alert.id, icon: "/icon-192.png", requireInteraction: true });
+      note.addEventListener("click", () => { window.focus(); note.close(); });
+    } catch {}
+  }
+}
+
 async function refresh() {
   try {
     const answer = await fetch("/api/printers");
@@ -187,6 +242,8 @@ async function refresh() {
       return;
     }
     const printers = view.printers || [];
+    alerts = view.alerts || [];
+    showAlerts();
     printers.sort(byErrorThenName);
     find("list").replaceChildren(...printers.map((printer, index) => ["idle", "offline"].includes(printer.state) ? restingCard(printer) : activeCard(printer, index, view.read_at)));
     if (view.read_at) {
@@ -217,12 +274,15 @@ find("enter").addEventListener("submit", async event => {
   find("send").disabled = false;
   find("send").textContent = "Entrar";
 });
+addEventListener("storage", () => { closed = readClosed(); showAlerts(); });
+find("notify").hidden = !canNotify() || Notification.permission !== "default";
+find("notify").addEventListener("click", async () => { find("notify").hidden = await Notification.requestPermission() !== "default"; });
 let installer;
 addEventListener("beforeinstallprompt", event => { event.preventDefault(); installer = event; find("install").hidden = false; });
 addEventListener("appinstalled", () => { find("install").hidden = true; });
 find("install").addEventListener("click", () => { find("install").hidden = true; installer.prompt(); });
 refresh();
-setInterval(() => { if (!document.hidden && !find("address").value && !find("send").disabled) refresh(); }, 15000);
+setInterval(() => { if (!find("address").value && !find("send").disabled) refresh(); }, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && find("enter").hidden) refresh(); });
 </script>
 </body>

@@ -41,12 +41,14 @@ type server struct {
 	triedAt  time.Time
 	failure  string
 	ended    bool
+	watch    watcher
 }
 
 type view struct {
 	SignedIn bool              `json:"signed_in"`
 	SignIn   string            `json:"sign_in_url,omitempty"`
 	Printers []anycubic.Status `json:"printers"`
+	Alerts   []alert           `json:"alerts"`
 	ReadAt   int64             `json:"read_at,omitempty"`
 	Expires  int64             `json:"expires,omitempty"`
 	Failure  string            `json:"failure,omitempty"`
@@ -70,9 +72,10 @@ func (s *server) view(ctx context.Context) view {
 			s.failure = "Sem resposta da Anycubic. Tentando de novo em 30 segundos."
 		default:
 			s.printers, s.readAt, s.failure = printers, s.triedAt, ""
+			s.watch.look(printers, s.triedAt)
 		}
 	}
-	result := view{SignedIn: true, Printers: s.printers, Failure: s.failure}
+	result := view{SignedIn: true, Printers: s.printers, Alerts: s.watch.alerts, Failure: s.failure}
 	if !s.readAt.IsZero() {
 		result.ReadAt = s.readAt.Unix()
 	}
@@ -139,6 +142,7 @@ func (s *server) handler(isShared bool) http.Handler {
 	for _, weight := range []string{"regular", "semibold", "bold"} {
 		routes.HandleFunc("GET /font/"+weight+".woff2", sendFile("font/"+weight+".woff2", "font/woff2"))
 	}
+	routes.HandleFunc("POST /mcp", s.mcp)
 	routes.HandleFunc("GET /api/printers", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), readTimeout)
 		defer cancel()
@@ -183,6 +187,15 @@ func (s *server) handler(isShared bool) http.Handler {
 	})
 }
 
+func (s *server) keepReading() {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+		s.view(ctx)
+		cancel()
+		time.Sleep(10 * time.Second)
+	}
+}
+
 func listen(address string, handler http.Handler) error {
 	fmt.Printf("http://%s/printers\n", address)
 	listener := &http.Server{
@@ -196,6 +209,7 @@ func listen(address string, handler http.Handler) error {
 func serve(source source, share string) error {
 	service := &server{source: source, state: anycubic.NewState()}
 	ended := make(chan error, 2)
+	go service.keepReading()
 	go func() { ended <- listen(listenAddress, service.handler(false)) }()
 	if share != "" {
 		go func() { ended <- listen(share, service.handler(true)) }()
