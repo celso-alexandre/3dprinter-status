@@ -21,7 +21,7 @@ body { margin: 0; background: var(--back); color: var(--text); font: 20px/1.35 B
 main { max-width: 1160px; margin: 0 auto; padding: 36px 20px 40px; display: grid; gap: 20px; }
 h1, h2, p, dl, dd { margin: 0; }
 header { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: baseline; justify-content: space-between; padding-bottom: 8px; }
-h1 { font-size: 44px; line-height: 1.08; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+h1 { margin-right: auto; font-size: 44px; line-height: 1.08; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
 h2 { font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .soft { font-size: 18px; color: var(--soft); }
 .file { font-size: 18px; margin-top: 8px; overflow-wrap: anywhere; }
@@ -56,20 +56,33 @@ dt, .layer { font-size: 18px; }
 .alert strong { display: block; font-size: 26px; line-height: 1.15; font-weight: 700; }
 .alert button { flex: none; margin: 0; background: var(--ink); color: var(--ground); }
 .picture { position: relative; flex: none; display: grid; }
-.play { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--ground); border: 4px solid var(--ground); }
-.active .play svg { width: 26px; height: 26px; fill: currentColor; margin-left: 4px; }
-.screen { flex: 0 1 340px; order: -1; min-width: min(100%, 220px); display: grid; gap: 10px; }
-.watching .picture { display: none; }
-.view { position: relative; aspect-ratio: 16 / 9; background: #0c141b; color: #e8eff5; border-radius: 4px; overflow: hidden; }
-.view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.view .again { position: absolute; inset: auto 0 14px; margin: 0 auto; width: fit-content; background: #e8eff5; color: #0c141b; }
-.view p { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; font-size: 18px; }
-.controls { display: flex; flex-wrap: wrap; gap: 10px; }
-.controls button { flex: 1 1 100px; margin: 0; background: var(--ink); color: var(--ground); }
-.watching.large .picture { display: grid; }
-.watching.large .play { display: none; }
-.large .screen { flex: 1 1 100%; order: 9; max-width: max(300px, calc((100vh - 140px) * 16 / 9)); margin-inline: auto; }
-.large .controls button { flex: 0 1 160px; }
+.play { justify-self: start; margin-top: 12px; display: inline-flex; gap: 10px; align-items: center; background: var(--ink); color: var(--ground); }
+.active .play svg, .active .again svg { width: 18px; height: 18px; fill: currentColor; }
+.watching .picture, .watching .play { display: none; }
+.screen { --panel: #0c141b; --light: #e8eff5; --quiet: #a9b9c7; flex: 0 1 480px; order: -1; min-width: min(100%, 260px); background: var(--panel); color: var(--light); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+.view { position: relative; aspect-ratio: 16 / 9; display: grid; gap: 14px; place-content: center; justify-items: center; text-align: center; padding: 12px; }
+.view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.live .view { cursor: zoom-in; }
+.large .live .view, .live:fullscreen .view { cursor: zoom-out; }
+.view p { font-size: 18px; }
+.view p:empty { display: none; }
+.again { display: grid; place-items: center; width: 72px; height: 72px; margin: 0; padding: 0; border-radius: 50%; background: var(--light); color: var(--panel); }
+.active .again svg { width: 28px; height: 28px; margin-left: 5px; }
+.active .opening { display: none; width: 150px; fill: none; stroke: var(--quiet); stroke-width: 4; stroke-linecap: round; }
+.opening .tip { fill: var(--light); stroke: none; animation: sweep 1.8s ease-in-out infinite alternate; }
+.starting .opening { display: block; }
+@keyframes sweep { from { transform: translateX(-50px); } to { transform: translateX(50px); } }
+@media (prefers-reduced-motion: reduce) { .opening .tip { animation: none; } }
+.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; padding: 4px 6px 4px 16px; font-size: 18px; }
+.sign { display: none; margin-right: auto; align-items: center; gap: 8px; font-weight: 600; }
+.sign::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #ff6a3d; }
+.live .sign { display: flex; }
+.controls button { margin: 0; padding: 10px; background: none; color: var(--light); }
+.controls button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.screen :focus-visible { outline-color: #7db2ff; outline-offset: -3px; }
+.large .screen { flex: 1 1 100%; max-width: max(300px, calc((100vh - 150px) * 16 / 9)); margin-inline: auto; }
+.screen:fullscreen { max-width: none; border-radius: 0; }
+.screen:fullscreen .view { flex: 1; aspect-ratio: auto; }
 #failure { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 14px 20px; }
 #enter { background: var(--card); border-radius: 6px; padding: 24px 28px; max-width: 620px; display: grid; gap: 18px; }
 ol { margin: 0; padding-left: 24px; display: grid; gap: 16px; }
@@ -81,7 +94,7 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
 </head>
 <body>
 <main>
-<header><h1 id="headline" aria-live="polite">Impressoras</h1><p class="soft" id="when"></p></header>
+<header><h1 id="headline" aria-live="polite">Impressoras</h1><p class="soft" id="when"></p><button id="all" type="button" hidden></button></header>
 <section id="alerts" aria-label="Avisos" aria-live="assertive"></section>
 <p id="failure" role="alert" hidden></p>
 <form id="enter" hidden>
@@ -153,19 +166,14 @@ function drawing(printer, index) {
   return svg;
 }
 
+const playIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l17 10L4 22z"/></svg>';
+const openingIcon = '<svg class="opening" viewBox="0 0 160 62" aria-hidden="true"><path d="M8 12H152M28 58H132"/><path class="tip" d="M68 2H92V28L84 38H76L68 28Z"/></svg>';
+
 function activeCard(printer, index, readAt) {
   const box = document.createElement("article");
   box.className = `active ${printer.state}`;
   const picture = add(box, "div", "", "picture");
   picture.append(drawing(printer, index));
-  if (canWatch) {
-    const play = add(picture, "button", "", "play");
-    play.type = "button";
-    play.dataset.printer = printer.id;
-    play.setAttribute("aria-label", `Ver câmera de ${printer.printer}`);
-    play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l17 10L4 22z"/></svg>';
-    play.addEventListener("click", event => openCamera(printer, event.currentTarget.closest("article")));
-  }
   const what = add(box, "div", "", "what");
   add(what, "h2", printer.printer);
   const problem = printer.state === "error" && problemOf(printer);
@@ -189,6 +197,15 @@ function activeCard(printer, index, readAt) {
     add(done, "dt", "Já fez");
     add(done, "dd", `${printer.percent}%`, "number");
     if (printer.layers) add(done, "dd", `camada ${printer.layer} de ${printer.layers}`, "layer");
+  }
+  if (canWatch) {
+    const play = add(what, "button", "", "play");
+    play.type = "button";
+    play.dataset.printer = printer.id;
+    play.setAttribute("aria-label", `Ver câmera de ${printer.printer}`);
+    play.innerHTML = playIcon;
+    play.append("Ver câmera");
+    play.addEventListener("click", event => openCamera(printer, event.currentTarget.closest("article")));
   }
   return box;
 }
@@ -260,12 +277,27 @@ function showAlerts() {
 
 let canWatch = false, shownList = "";
 const awayMinutes = 5, cameras = new Map();
+let watchable = [];
+
+function showAll() {
+  const isAllOpen = watchable.every(({ printer }) => cameras.has(printer.id));
+  find("all").hidden = watchable.length < 2;
+  find("all").textContent = isAllOpen ? "Fechar as câmeras" : "Ver todas as câmeras";
+}
+
+find("all").addEventListener("click", () => {
+  const closed = watchable.filter(({ printer }) => !cameras.has(printer.id));
+  if (closed.length) for (const { printer, card } of closed) openCamera(printer, card);
+  else for (const camera of [...cameras.values()]) closeCamera(camera);
+  find("all").focus({ preventScroll: true });
+});
 
 function endCamera(camera, note) {
   clearTimeout(camera.timer);
   camera.frame.remove();
   camera.note.textContent = note;
   camera.liveAt = 0;
+  camera.screen.classList.remove("starting", "live");
   camera.again.hidden = false;
 }
 
@@ -275,6 +307,8 @@ function startCamera(camera) {
   camera.isAway = false;
   camera.liveAt = 0;
   camera.again.hidden = true;
+  camera.screen.classList.remove("live");
+  camera.screen.classList.add("starting");
   camera.note.textContent = "Abrindo a câmera…";
   const frame = camera.frame = document.createElement("iframe");
   frame.title = `Câmera de ${camera.name}`;
@@ -291,27 +325,46 @@ function closeCamera(camera) {
   camera.screen.remove();
   camera.card.classList.remove("watching", "large");
   cameras.delete(camera.id);
-  camera.card.querySelector(".play")?.focus();
+  camera.card.querySelector(".play")?.focus({ preventScroll: true });
+  showAll();
 }
 
 function openCamera(printer, card) {
   if (cameras.has(printer.id)) closeCamera(cameras.get(printer.id));
-  const screen = add(card, "div", "", "screen"), view = add(screen, "div", "", "view"), note = add(view, "p", ""), again = add(view, "button", "Play", "again");
+  const screen = add(card, "div", "", "screen"), view = add(screen, "div", "", "view");
+  view.innerHTML = openingIcon;
+  const again = add(view, "button", "", "again"), note = add(view, "p", "");
   note.setAttribute("role", "status");
   again.type = "button";
+  again.innerHTML = playIcon;
   again.setAttribute("aria-label", `Ver de novo a câmera de ${printer.printer}`);
   const camera = { id: printer.id, name: printer.printer, card, screen, view, note, again, frame: null, timer: 0, liveAt: 0, isAway: false };
   const controls = add(screen, "div", "", "controls");
-  const stop = add(controls, "button", "Parar"), size = add(controls, "button", "Ampliar");
-  stop.type = size.type = "button";
-  stop.setAttribute("aria-label", `Parar câmera de ${printer.printer}`);
+  add(controls, "span", "Ao vivo", "sign");
+  const size = add(controls, "button", "Ampliar"), full = add(controls, "button", "Tela cheia"), stop = add(controls, "button", "Fechar", "stop");
+  size.type = full.type = stop.type = "button";
+  full.hidden = !document.fullscreenEnabled;
+  stop.setAttribute("aria-label", `Fechar câmera de ${printer.printer}`);
+  const resize = () => {
+    if (document.fullscreenElement === screen) return document.exitFullscreen();
+    size.textContent = card.classList.toggle("large") ? "Reduzir" : "Ampliar";
+    screen.scrollIntoView({ block: "nearest" });
+  };
+  size.addEventListener("click", resize);
+  view.addEventListener("click", () => { if (camera.liveAt) resize(); });
+  full.addEventListener("click", () => document.fullscreenElement === screen ? document.exitFullscreen() : screen.requestFullscreen().catch(() => {}));
+  screen.addEventListener("fullscreenchange", () => {
+    const isFull = document.fullscreenElement === screen;
+    full.textContent = isFull ? "Sair da tela cheia" : "Tela cheia";
+    size.hidden = isFull;
+  });
   stop.addEventListener("click", () => closeCamera(camera));
-  size.addEventListener("click", () => { size.textContent = card.classList.toggle("large") ? "Reduzir" : "Ampliar"; screen.scrollIntoView({ block: "nearest" }); });
+  again.addEventListener("click", event => { event.stopPropagation(); startCamera(camera); stop.focus({ preventScroll: true }); });
   card.classList.add("watching");
   cameras.set(printer.id, camera);
-  again.addEventListener("click", () => { startCamera(camera); stop.focus({ preventScroll: true }); });
   stop.focus({ preventScroll: true });
   startCamera(camera);
+  showAll();
 }
 
 let awayTimer = 0;
@@ -351,6 +404,8 @@ function showPrinters(printers, readAt) {
     if (card.parentNode !== list) list.insertBefore(card, next);
     next = card;
   }
+  watchable = canWatch ? printers.flatMap((printer, index) => isResting(printer) ? [] : [{ printer, card: cards[index] }]) : [];
+  showAll();
 }
 
 addEventListener("message", async event => {
@@ -369,6 +424,7 @@ addEventListener("message", async event => {
   } else if (state === "live") {
     clearTimeout(camera.timer);
     camera.note.textContent = "";
+    camera.screen.classList.replace("starting", "live");
     frame.style.visibility = "visible";
     camera.liveAt = Date.now();
   } else if (state === "unsupported") {
@@ -377,7 +433,7 @@ addEventListener("message", async event => {
     if (camera.liveAt && Date.now() - camera.liveAt >= 60000) startCamera(camera);
     else endCamera(camera, "A impressora encerrou a câmera.");
   } else if (state === "failed") {
-    endCamera(camera, `A câmera não abriu (${event.data.detail || "sem detalhe"}).`);
+    endCamera(camera, `A câmera não abriu${event.data.detail ? ` (${event.data.detail})` : ""}.`);
   }
 });
 
@@ -393,6 +449,8 @@ async function refresh() {
       else fail("Falta entrar na conta Anycubic no computador principal.");
       for (const camera of [...cameras.values()]) closeCamera(camera);
       find("list").replaceChildren();
+      watchable = [];
+      showAll();
       shownList = "";
       find("headline").textContent = "Impressoras";
       find("when").textContent = "";
