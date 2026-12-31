@@ -84,7 +84,7 @@ The page can be installed from the browser. Browsers offer this only on `127.0.0
 
 ## Camera
 
-On the computer itself, printers that are on have a play button. It plays the camera in place of the drawing, larger, or full screen, one printer or all at once, through Anycubic's cloud and Agora, the video service Anycubic uses, until you stop it. It pauses when the page has been hidden for 5 minutes and comes back with it. The shared address does not offer it, except to one computer you name:
+On the computer itself, printers that are on have a play button. It plays the camera in place of the drawing, larger, or full screen, one printer or all at once, through Anycubic's cloud and Agora, the video service Anycubic uses, until you stop it. It pauses when the page has been hidden for 5 minutes and comes back with it. Anycubic lets only one viewer watch each printer at a time: opening the camera on another computer, or possibly in Anycubic's app or slicer, stops it here. The shared address does not offer it, except to one computer you name:
 
 ```sh
 3dprinter-status -share 192.0.2.10:8377 -camera-for 192.0.2.20

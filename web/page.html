@@ -632,6 +632,9 @@ addEventListener("message", async event => {
   } else if (state === "ended") {
     if (camera.liveAt && Date.now() - camera.liveAt >= 60000) startCamera(camera);
     else endCamera(camera, "A impressora encerrou a câmera.");
+  } else if (state === "failed" && event.data.detail === "UID_BANNED") {
+    // Anycubic gives every viewer the same ID, so a second one pushes the first out. Trying again by itself would push that one out in turn.
+    endCamera(camera, "A câmera foi aberta em outro lugar. Só dá para ver em um por vez. Toque para ver aqui.");
   } else if (state === "failed") {
     endCamera(camera, `A câmera não abriu${event.data.detail ? ` (${event.data.detail})` : ""}.`);
   }
