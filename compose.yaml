@@ -1,0 +1,27 @@
+services:
+  3dprinter-status:
+    build: .
+    image: 3dprinter-status
+    container_name: 3dprinter-status
+    # The program listens on 127.0.0.1 and sends live video over UDP, so it needs the host's own network.
+    network_mode: host
+    # Must own the data folder. In rootless podman, 0:0 is the user who starts it, not root.
+    user: "${PRINTERS_USER:-1000:1000}"
+    command:
+      - -share=${PRINTERS_SHARE:-}
+      - -camera-for=${PRINTERS_CAMERA_FOR:-}
+    volumes:
+      - type: bind
+        source: ${PRINTERS_DATA:-${HOME}/.config/anycubic-status}
+        target: /config/anycubic-status
+        bind:
+          create_host_path: false
+          selinux: Z
+    restart: always
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 200m
+    logging:
+      driver: json-file
+      options: { max-size: 5m }
