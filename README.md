@@ -1,6 +1,6 @@
 # 3dprinter-status
 
-A small, read-only status page and API for Anycubic printers that stay on the Anycubic cloud. **LAN Mode stays off, and the phone app keeps working.**
+A small status page and API for Anycubic printers that stay on the Anycubic cloud, and for Bambu Lab printers on your network. **LAN Mode stays off, and the phone apps keep working.** It never starts, pauses or stops a print.
 
 Shows idle, preparing, printing (percent, layer, time left), paused, error and offline. The page is in Portuguese. One Go program, nothing else to install. It is built with a pure Go SQLite, [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite), and, for RTSP cameras, [gortsplib](https://github.com/bluenviron/gortsplib) and [pion/webrtc](https://github.com/pion/webrtc).
 
@@ -16,6 +16,28 @@ go install github.com/celso-alexandre/3dprinter-status@latest
 ```
 
 Open http://127.0.0.1:8377/printers and follow the sign-in steps. You sign in on Anycubic's own page; this program never sees your password. A sign-in lasts about 90 days, and may end the slicer's session on the same account.
+
+## Bambu Lab
+
+Made for the A1 mini, A1 and P1 series, and read straight from the printer over your network, not from Bambu's cloud. On the computer itself, choose "Adicionar Bambu Lab" and type the IP address and access code shown on the printer's screen, under network settings. No Anycubic account is needed. Give the printer a fixed IP address.
+
+- **Status, alerts and history** work as for the others. `brand` is `bambu`, and `reason` is Bambu's own code, such as `0700-8011`
+- **Camera**: separate pictures, not smooth video, for the same computers as below
+- **Files**: "Arquivos" shows what is on the memory card and deletes print files and videos, one by one or all at once. Computers named with `-camera-for` can delete too. Nothing is deleted while the printer is printing, paused or not answering. The printer does not say how big its card is: type the size to see how full it is
+
+The access code is encrypted like the camera addresses. The printer's certificate is remembered when you add it, and another device at that address is refused. The program needs to reach the printer on TCP ports 8883 (status), 6000 (camera), and 990 and the high ports the printer picks (files). X1 and H2 cameras are not supported.
+
+## Docker
+
+```sh
+mkdir -p -m 700 ~/.config/anycubic-status
+cp .env.example .env   # set your user id, and sharing if you want it
+docker compose up -d --build
+```
+
+With rootless podman, use `podman-compose`, set `PRINTERS_USER=0:0`, and run `systemctl --user enable podman-restart` and `loginctl enable-linger` so it starts with the computer.
+
+It uses the host's network, so it needs Linux, and port 8377 must be free. Sign-in, history and cameras stay in `~/.config/anycubic-status`, outside the container. To move to another computer, stop the program first, then copy that whole folder, `key` included. Never run two copies on the same sign-in.
 
 ## API
 
@@ -58,7 +80,7 @@ Every state change is recorded, with its reason, from the first run on. The page
 
 Times are exact to about 30 seconds. When this program or the cloud does not answer for more than 3 minutes, that time is left out, not guessed. An error that survives a lost connection or a restart counts once.
 
-It is a SQLite file, `~/.config/anycubic-status/history.db`, mode 0600, with the tables `printer`, `period` and `job`, plus `camera` for the RTSP cameras and `session` for the sign-in. No history is ever deleted from it.
+It is a SQLite file, `~/.config/anycubic-status/history.db`, mode 0600, with the tables `printer`, `period` and `job`, plus `camera` for the RTSP cameras, `bambu` for the Bambu Lab printers and `session` for the sign-in. No history is ever deleted from it.
 
 ## Claude and other MCP clients
 
@@ -76,21 +98,27 @@ It listens on `127.0.0.1` only. To share the page, the API and the MCP server, a
 3dprinter-status -share 192.0.2.10:8377
 ```
 
-Anyone on that network can then read printer names, file names, progress and history. The shared address is read-only: signing in works only on the computer itself. Never open it to the internet.
+Anyone on that network can then read printer names, file names, progress and history. The shared address is read-only, except for the computers named with `-camera-for`, which can delete files from Bambu Lab printers: signing in and adding printers work only on the computer itself. Never open it to the internet.
 
 ## Install as an app
 
-The page can be installed from the browser. Browsers offer this only on `127.0.0.1` or over HTTPS; over plain HTTP, phones can still add a shortcut to the home screen.
+The page can be installed from the browser. Browsers offer this only on `127.0.0.1`, over HTTPS, or at an address they are told to trust (see Camera); over plain HTTP, phones can still add a shortcut to the home screen.
 
 ## Camera
 
-On the computer itself, printers that are on have a play button. It plays the camera in place of the drawing, larger, or full screen, one printer or all at once, through Anycubic's cloud and Agora, the video service Anycubic uses, until you stop it. It pauses when the page has been hidden for 5 minutes and comes back with it. Anycubic lets only one viewer watch each printer at a time: opening the camera on another computer, or possibly in Anycubic's app or slicer, stops it here. The shared address does not offer it, except to one computer you name:
+On the computer itself, printers that are on have a play button. It plays the camera in place of the drawing, larger, or full screen, one printer or all at once, through Anycubic's cloud and Agora, the video service Anycubic uses, until you stop it. It pauses when the page has been hidden for 5 minutes and comes back with it. Anycubic lets only one viewer watch each printer at a time: opening the camera on another computer, or possibly in Anycubic's app or slicer, stops it here. The shared address does not offer it, except to the computers you name:
 
 ```sh
-3dprinter-status -share 192.0.2.10:8377 -camera-for 192.0.2.20
+3dprinter-status -share 192.0.2.10:8377 -camera-for 192.0.2.20,192.0.2.21
 ```
 
-That computer must open the page as `http://127.0.0.1:8377/printers`, through a port forward to the shared address: browsers play the camera only there or over HTTPS. Give it a fixed IP address; whoever has that address can open the cameras.
+Browsers play the camera, and show notifications, only on `127.0.0.1` or over HTTPS. Those computers can open the shared address itself if Chrome is told to trust it, with this policy in `/etc/opt/chrome/policies/managed/printers.json`:
+
+```json
+{ "OverrideSecurityRestrictionsOnInsecureOrigin": ["http://192.0.2.10:8377"] }
+```
+
+Or they can open `http://127.0.0.1:8377/printers` through a port forward to the shared address. Give them fixed IP addresses; whoever has such an address can open the cameras.
 
 Agora's player (`web/agora.js`, unmodified) runs in a sandboxed frame that cannot reach the page, the API or the session.
 
@@ -106,7 +134,7 @@ In the camera's own settings:
 - Set the key frame (I-frame) interval to 1 second: the picture can only start on a key frame
 - Turn B-frames off, if it has them
 
-The same computers can watch as for the printer cameras: this one, and the one named with `-camera-for`. Only this one can add, change or remove them. The program reaches the camera over TCP, usually port 554. The video leaves on UDP port 8377, or the port given to `-share`; the computer named with `-camera-for` must reach that port directly, since a TCP port forward does not carry it.
+The same computers can watch as for the printer cameras: this one, and those named with `-camera-for`. Only this one can add, change or remove them. The program reaches the camera over TCP, usually port 554. The video leaves on UDP port 8377, or the port given to `-share`; the computers named with `-camera-for` must reach that port directly, since a TCP port forward does not carry it.
 
 - `POST /api/cameras`: add or change one: `name`, `address`, `printer` (0 for none) and, to change, `id`
 - `DELETE /api/cameras/{id}`

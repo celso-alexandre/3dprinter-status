@@ -48,6 +48,7 @@ type Status struct {
 	JobID       int64   `json:"-"`
 	Printer     string  `json:"printer"`
 	Model       int64   `json:"model"`
+	Brand       string  `json:"brand,omitempty"`
 	State       State   `json:"state"`
 	File        string  `json:"file,omitempty"`
 	Percent     int64   `json:"percent"`

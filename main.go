@@ -6,15 +6,31 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
+func parseWatchers(text string) ([]netip.Addr, error) {
+	var watchers []netip.Addr
+	for part := range strings.SplitSeq(text, ",") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		address, err := netip.ParseAddr(part)
+		if err != nil {
+			return nil, err
+		}
+		watchers = append(watchers, address.Unmap())
+	}
+	return watchers, nil
+}
+
 func run() error {
 	share := flag.String("share", "", "also listen on this address, read-only, such as 192.0.2.10:8377")
-	var watcherAddress netip.Addr
-	flag.Func("camera-for", "also let the computer at this IP address open the cameras, such as 192.0.2.20", func(text string) (err error) {
-		watcherAddress, err = netip.ParseAddr(text)
+	var watchers []netip.Addr
+	flag.Func("camera-for", "also let the computers at these IP addresses open the cameras, such as 192.0.2.20,192.0.2.21", func(text string) (err error) {
+		watchers, err = parseWatchers(text)
 		return err
 	})
 	flag.Parse()
@@ -38,7 +54,11 @@ func run() error {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "3dprinter-status: RTSP cameras are off:", err)
 	}
-	return serve(anycubic.New(session, store.save), past, cameras, *share, watcherAddress)
+	bambus, err := openBambuList(past.db, secret)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "3dprinter-status: Bambu Lab printers are off:", err)
+	}
+	return serve(anycubic.New(session, store.save), past, cameras, bambus, *share, watchers)
 }
 
 func main() {

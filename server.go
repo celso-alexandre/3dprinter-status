@@ -29,9 +29,8 @@ const (
 )
 
 const (
-	pagePolicy   = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-	videoHosts   = "https://*.agora.io:* wss://*.agora.io:* https://*.sd-rtn.com:* wss://*.sd-rtn.com:* https://*.rtesvc.com:* wss://*.rtesvc.com:* https://*.rtnsvc.com:* wss://*.rtnsvc.com:* https://*.realtimemesh.com:* wss://*.realtimemesh.com:* https://*.sdrtnsvc.com:* wss://*.sdrtnsvc.com:*"
-	cameraPolicy = "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src http://" + listenAddress + "/agora.js http://" + listenAddress + "/camera.js; worker-src blob:; media-src blob:; connect-src " + videoHosts + "; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+	pagePolicy = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+	videoHosts = "https://*.agora.io:* wss://*.agora.io:* https://*.sd-rtn.com:* wss://*.sd-rtn.com:* https://*.rtesvc.com:* wss://*.rtesvc.com:* https://*.rtnsvc.com:* wss://*.rtnsvc.com:* https://*.realtimemesh.com:* wss://*.realtimemesh.com:* https://*.sdrtnsvc.com:* wss://*.sdrtnsvc.com:*"
 )
 
 //go:embed web
@@ -46,19 +45,21 @@ type source interface {
 }
 
 type server struct {
-	mutex          sync.Mutex
-	source         source
-	state          string
-	printers       []anycubic.Status
-	readAt         time.Time
-	triedAt        time.Time
-	failure        string
-	ended          bool
-	watch          watcher
-	history        *history
-	watcherAddress netip.Addr
-	cameras        *cameraList
-	live           *live
+	mutex    sync.Mutex
+	source   source
+	state    string
+	printers []anycubic.Status
+	readAt   time.Time
+	triedAt  time.Time
+	failure  string
+	ended    bool
+	watch    watcher
+	history  *history
+	watchers []netip.Addr
+	share    string
+	cameras  *cameraList
+	bambus   *bambuList
+	live     *live
 }
 
 type view struct {
@@ -69,6 +70,8 @@ type view struct {
 	Alerts   []alert           `json:"alerts"`
 	Cameras  []cameraView      `json:"cameras,omitempty"`
 	Manage   bool              `json:"manage_cameras,omitempty"`
+	Bambus   []bambuView       `json:"bambus,omitempty"`
+	CanAdd   bool              `json:"manage_printers,omitempty"`
 	ReadAt   int64             `json:"read_at,omitempty"`
 	Expires  int64             `json:"expires,omitempty"`
 	Failure  string            `json:"failure,omitempty"`
@@ -77,26 +80,24 @@ type view struct {
 func (s *server) view(ctx context.Context) view {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	if !s.source.SignedIn() || s.ended {
-		return view{SignIn: anycubic.SignInURL(s.state), Failure: s.failure}
+	isCloudOpen := s.source.SignedIn() && !s.ended
+	local := s.bambus.statuses()
+	if (isCloudOpen || len(local) > 0) && time.Since(s.triedAt) >= readEvery {
+		isCloudOpen = s.read(ctx, isCloudOpen, local)
 	}
-	if time.Since(s.triedAt) >= readEvery {
-		printers, err := s.source.Status(ctx)
-		s.triedAt = time.Now()
-		switch {
-		case errors.Is(err, anycubic.ErrSignInNeeded):
-			s.ended, s.failure = true, "A sessão terminou. Entre de novo."
-			return view{SignIn: anycubic.SignInURL(s.state), Failure: s.failure}
-		case err != nil:
-			fmt.Fprintln(os.Stderr, "3dprinter-status:", err)
-			s.failure = "Sem resposta da Anycubic. Tentando de novo em 30 segundos."
-		default:
-			s.printers, s.readAt, s.failure = printers, s.triedAt, ""
-			s.watch.look(printers, s.triedAt)
-			s.record(printers, s.triedAt)
+	result := view{SignedIn: isCloudOpen, Failure: s.failure}
+	if !isCloudOpen {
+		result.SignIn = anycubic.SignInURL(s.state)
+		if len(local) == 0 {
+			return result
 		}
+		result.Printers, result.Alerts, result.ReadAt = local, s.watch.alerts, s.triedAt.Unix()
+		return result
 	}
-	result := view{SignedIn: true, Printers: s.printers, Alerts: s.watch.alerts, Failure: s.failure}
+	result.Printers, result.Alerts = s.printers, s.watch.alerts
+	if len(local) > 0 {
+		result.Printers = slices.Concat(s.printers, local)
+	}
 	if !s.readAt.IsZero() {
 		result.ReadAt = s.readAt.Unix()
 	}
@@ -104,6 +105,29 @@ func (s *server) view(ctx context.Context) view {
 		result.Expires = expires.Unix()
 	}
 	return result
+}
+
+// read asks the cloud, if signed in, and notes what changed on every printer it has news of. It reports whether the sign-in still holds.
+func (s *server) read(ctx context.Context, isCloudOpen bool, fresh []anycubic.Status) bool {
+	if isCloudOpen {
+		printers, err := s.source.Status(ctx)
+		switch {
+		case errors.Is(err, anycubic.ErrSignInNeeded):
+			s.ended, s.failure, isCloudOpen = true, "A sessão terminou. Entre de novo.", false
+		case err != nil:
+			fmt.Fprintln(os.Stderr, "3dprinter-status:", err)
+			s.failure = "Sem resposta da Anycubic. Tentando de novo em 30 segundos."
+		default:
+			s.printers, s.readAt, s.failure = printers, time.Now(), ""
+			fresh = slices.Concat(printers, fresh)
+		}
+	}
+	s.triedAt = time.Now()
+	if len(fresh) > 0 {
+		s.watch.look(fresh, s.triedAt)
+		s.record(fresh, s.triedAt)
+	}
+	return isCloudOpen
 }
 
 func (s *server) record(printers []anycubic.Status, now time.Time) {
@@ -144,6 +168,11 @@ func reply(w http.ResponseWriter, status int, body any) {
 	json.NewEncoder(w).Encode(body)
 }
 
+// cameraPolicy names the page's own address because a sandboxed page has no 'self'.
+func cameraPolicy(host string) string {
+	return "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src http://" + host + "/agora.js http://" + host + "/camera.js; worker-src blob:; media-src blob:; connect-src " + videoHosts + "; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+}
+
 func isLocalName(host string) bool {
 	if name, _, err := net.SplitHostPort(host); err == nil {
 		host = name
@@ -164,12 +193,16 @@ func sendFile(name, kind string) http.HandlerFunc {
 	}
 }
 
-func isFromPage(r *http.Request) bool {
-	return r.Host == listenAddress && r.Header.Get("Origin") == "http://"+listenAddress && r.Header.Get("Content-Type") == "application/json"
+func (s *server) isOwnAddress(host string) bool {
+	return host == listenAddress || s.share != "" && host == s.share
+}
+
+func (s *server) isFromPage(r *http.Request) bool {
+	return s.isOwnAddress(r.Host) && r.Header.Get("Origin") == "http://"+r.Host && r.Header.Get("Content-Type") == "application/json"
 }
 
 func (s *server) openCamera(w http.ResponseWriter, r *http.Request) {
-	if !isFromPage(r) {
+	if !s.isFromPage(r) {
 		reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
 		return
 	}
@@ -232,7 +265,7 @@ func (s *server) mayWatch(isShared bool, r *http.Request) bool {
 		return true
 	}
 	remote, err := netip.ParseAddrPort(r.RemoteAddr)
-	return err == nil && s.watcherAddress.IsValid() && remote.Addr().Unmap() == s.watcherAddress.Unmap()
+	return err == nil && slices.Contains(s.watchers, remote.Addr().Unmap())
 }
 
 func (s *server) handler(isShared bool) http.Handler {
@@ -261,7 +294,10 @@ func (s *server) handler(isShared bool) http.Handler {
 			result.SignIn = ""
 		}
 		mayWatch := s.mayWatch(isShared, r)
-		result.Camera = result.SignedIn && mayWatch
+		result.Camera = mayWatch && (result.SignedIn || len(result.Printers) > 0)
+		if s.bambus != nil && !isShared {
+			result.Bambus, result.CanAdd = s.bambus.views(), true
+		}
 		if s.live != nil && s.cameras != nil && mayWatch {
 			result.Cameras, result.Manage = s.cameras.views(), !isShared
 		}
@@ -282,7 +318,7 @@ func (s *server) handler(isShared bool) http.Handler {
 	routes.HandleFunc("POST /api/camera", forWatchers(s.openCamera))
 	fromPage := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if !isFromPage(r) {
+			if !s.isFromPage(r) {
 				reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
 				return
 			}
@@ -296,8 +332,17 @@ func (s *server) handler(isShared bool) http.Handler {
 			routes.HandleFunc("DELETE /api/cameras/{id}", fromPage(s.removeCamera))
 		}
 	}
+	if s.bambus != nil {
+		routes.HandleFunc("POST /api/bambu/{id}/watch", forWatchers(fromPage(s.watchBambu)))
+		routes.HandleFunc("POST /api/bambu/{id}/files", forWatchers(fromPage(s.listFiles)))
+		routes.HandleFunc("DELETE /api/bambu/{id}/files", forWatchers(fromPage(s.deleteFiles)))
+		if !isShared {
+			routes.HandleFunc("POST /api/bambu", fromPage(s.putBambu))
+			routes.HandleFunc("DELETE /api/bambu/{id}", fromPage(s.removeBambu))
+		}
+	}
 	routes.HandleFunc("POST /api/sign-in", func(w http.ResponseWriter, r *http.Request) {
-		if isShared || !isFromPage(r) {
+		if isShared || !s.isFromPage(r) {
 			reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
 			return
 		}
@@ -325,7 +370,10 @@ func (s *server) handler(isShared bool) http.Handler {
 		header := w.Header()
 		policy := pagePolicy
 		if r.URL.Path == "/camera" {
-			policy = cameraPolicy
+			policy = cameraPolicy(listenAddress)
+			if s.isOwnAddress(r.Host) {
+				policy = cameraPolicy(r.Host)
+			}
 		}
 		header.Set("Content-Security-Policy", policy)
 		header.Set("X-Content-Type-Options", "nosniff")
@@ -354,10 +402,10 @@ func listen(address string, handler http.Handler) error {
 	return listener.ListenAndServe()
 }
 
-func serve(source source, past *history, cameras *cameraList, share string, watcherAddress netip.Addr) error {
-	service := &server{source: source, history: past, state: anycubic.NewState(), watcherAddress: watcherAddress, cameras: cameras}
+func serve(source source, past *history, cameras *cameraList, bambus *bambuList, share string, watchers []netip.Addr) error {
+	service := &server{source: source, history: past, state: anycubic.NewState(), watchers: watchers, share: share, cameras: cameras, bambus: bambus}
 	addresses := []string{listenAddress}
-	if share != "" && watcherAddress.IsValid() {
+	if share != "" && len(watchers) > 0 {
 		addresses = append(addresses, share)
 	}
 	var err error

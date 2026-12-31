@@ -52,7 +52,7 @@ const add = (parent, tag, text, kind) => {
   parent.append(element);
   return element;
 };
-const problems = { 10402: "Acabou o filamento", 11518: "Filamento preso", 11833: "Filamento preso", 11842: "Filamento preso" };
+const problems = { 10402: "Acabou o filamento", 11518: "Filamento preso", 11833: "Filamento preso", 11842: "Filamento preso", "0700-8011": "Acabou o filamento", "07FF-8011": "Acabou o filamento", "1200-8011": "Acabou o filamento" };
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 const duration = seconds => {
   const minutes = Math.round(seconds / 60);
@@ -60,7 +60,7 @@ const duration = seconds => {
 };
 const causeName = cause => {
   const code = cause.reason_id || cause.reason;
-  return problems[code] ? `${problems[code]} (${code})` : /^\d+$/.test(code) ? `Código ${code}` : code || "Sem motivo informado";
+  return problems[code] ? `${problems[code]} (${code})` : /^(\d+|[0-9A-F]{4}-[0-9A-F]{4})$/.test(code) ? `Código ${code}` : code || "Sem motivo informado";
 };
 
 function fact(facts, name, value, note, kind) {

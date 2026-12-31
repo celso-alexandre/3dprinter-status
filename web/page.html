@@ -93,16 +93,16 @@ dt, .layer { font-size: 18px; }
 .angle .what .edit { background: none; color: var(--ink); padding-inline: 10px; }
 .angle .edit:hover { text-decoration: underline; text-underline-offset: 4px; }
 .angle .screen { flex: 1 1 100%; }
-#camera-form { width: min(560px, calc(100vw - 32px)); padding: 24px 28px; border: 0; border-radius: 6px; background: var(--card); color: var(--text); }
-#camera-form::backdrop { background: rgb(0 0 0 / .55); }
-#camera-form form { display: grid; gap: 18px; }
-#camera-form select { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: var(--back); border: 1px solid var(--soft); border-radius: 6px; }
-#camera-form .soft { margin-top: 6px; overflow-wrap: anywhere; }
-#camera-problem { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 10px 14px; }
+dialog { width: min(560px, calc(100vw - 32px)); padding: 24px 28px; border: 0; border-radius: 6px; background: var(--card); color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+dialog form { display: grid; gap: 18px; }
+dialog select { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: var(--back); border: 1px solid var(--soft); border-radius: 6px; }
+dialog .soft { margin-top: 6px; overflow-wrap: anywhere; }
+dialog [role=alert] { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 10px 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .actions button { margin: 0; }
 .actions .plain { background: none; color: var(--text); }
-#camera-remove { margin-left: auto; background: var(--bad); color: var(--bad-ink); }
+dialog .remove { margin-left: auto; background: var(--bad); color: var(--bad-ink); }
 #failure { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 14px 20px; }
 #enter { background: var(--card); border-radius: 6px; padding: 24px 28px; max-width: 620px; display: grid; gap: 18px; }
 ol { margin: 0; padding-left: 24px; display: grid; gap: 16px; }
@@ -110,6 +110,20 @@ a.button, button { display: inline-block; min-height: 44px; margin-top: 6px; bac
 button:disabled { opacity: .55; cursor: wait; }
 input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: var(--back); border: 1px solid var(--soft); border-radius: 6px; }
 :focus-visible { outline: 3px solid var(--plastic); outline-offset: 2px; }
+.view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.tools { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.tools button { margin: 6px 0 0; padding-inline: 10px; background: none; color: inherit; }
+.tools button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.active .tools { margin-left: -10px; }
+#files { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
+#files > div { display: grid; gap: 18px; }
+#files meter { width: 100%; height: 24px; }
+#files ul { list-style: none; margin: 0; padding: 0; }
+#files li { display: flex; gap: 14px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 6px 0; }
+#files li span { min-width: 0; overflow-wrap: anywhere; }
+#files li .soft { flex: none; margin: 0 0 0 auto; white-space: nowrap; }
+#files li button { flex: none; margin: 0; }
+#files .group { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 </style>
 </head>
 <body>
@@ -128,7 +142,7 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
 </form>
 <section id="list" aria-label="Impressoras"></section>
 <section id="angles" class="angles" aria-label="Outras câmeras"></section>
-<p><button id="camera-add" type="button" hidden>Adicionar câmera</button> <button id="notify" hidden>Avisar também fora da página</button> <button id="install" hidden>Instalar aplicativo</button></p>
+<p><button id="bambu-add" type="button" hidden>Adicionar Bambu Lab</button> <button id="camera-add" type="button" hidden>Adicionar câmera</button> <button id="notify" hidden>Avisar também fora da página</button> <button id="install" hidden>Instalar aplicativo</button></p>
 </main>
 <dialog id="camera-form" aria-labelledby="camera-title">
 <form>
@@ -137,8 +151,29 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
   <div><label for="camera-address">Endereço RTSP</label><input id="camera-address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="camera-help"><p class="soft" id="camera-help"></p></div>
   <div><label for="camera-printer">Mostrar em</label><select id="camera-printer"></select></div>
   <p id="camera-problem" role="alert" hidden></p>
-  <div class="actions"><button id="camera-save">Salvar</button><button id="camera-cancel" type="button" class="plain">Cancelar</button><button id="camera-remove" type="button">Remover</button></div>
+  <div class="actions"><button id="camera-save">Salvar</button><button id="camera-cancel" type="button" class="plain">Cancelar</button><button id="camera-remove" class="remove" type="button">Remover</button></div>
 </form>
+</dialog>
+<dialog id="bambu-form" aria-labelledby="bambu-title">
+<form>
+  <h2 id="bambu-title"></h2>
+  <div><label for="bambu-name">Nome</label><input id="bambu-name" maxlength="60" autocomplete="off" placeholder="A1 mini" required></div>
+  <div><label for="bambu-address">Endereço IP</label><input id="bambu-address" autocomplete="off" inputmode="decimal" placeholder="192.168.0.50" aria-describedby="bambu-help" required><p class="soft" id="bambu-help">Na tela da impressora: Configurações, Rede (WLAN). Lá estão o IP e o código de acesso.</p></div>
+  <div><label for="bambu-code">Código de acesso</label><input id="bambu-code" type="password" maxlength="32" autocomplete="off" spellcheck="false"></div>
+  <div><label for="bambu-card">Tamanho do cartão de memória, em GB</label><input id="bambu-card" type="number" min="1" max="2048" aria-describedby="card-help"><p class="soft" id="card-help">Opcional. Serve para mostrar quanto do cartão está ocupado.</p></div>
+  <p id="bambu-problem" role="alert" hidden></p>
+  <div class="actions"><button id="bambu-save">Salvar</button><button id="bambu-cancel" type="button" class="plain">Cancelar</button><button id="bambu-remove" class="remove" type="button">Remover</button></div>
+</form>
+</dialog>
+<dialog id="files" aria-labelledby="files-title">
+<div>
+  <h2 id="files-title"></h2>
+  <p id="files-note" role="status"></p>
+  <p id="files-problem" role="alert" hidden></p>
+  <meter id="files-meter" min="0" max="1" high="0.85" aria-label="Espaço ocupado" hidden></meter>
+  <div id="files-list"></div>
+  <div class="actions"><button id="files-close" type="button">Fechar</button></div>
+</div>
 </dialog>
 <template id="drawing">
 <svg viewBox="0 0 200 200" role="img">
@@ -167,7 +202,10 @@ const problems = {
   10402: ["Acabou o filamento", `Coloque um rolo novo. ${resume}`],
   11518: ["Filamento preso", `Veja se o rolo está enroscado ou o bico entupido. ${resume}`],
   11833: ["Filamento preso", `Veja se o rolo está enroscado ou o bico entupido. ${resume}`],
-  11842: ["Filamento preso", `Veja se o rolo está enroscado ou o bico entupido. ${resume}`]
+  11842: ["Filamento preso", `Veja se o rolo está enroscado ou o bico entupido. ${resume}`],
+  "0700-8011": ["Acabou o filamento", `Coloque um rolo novo. ${resume}`],
+  "07FF-8011": ["Acabou o filamento", `Coloque um rolo novo. ${resume}`],
+  "1200-8011": ["Acabou o filamento", `Coloque um rolo novo. ${resume}`]
 };
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 const duration = minutes => minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
@@ -200,6 +238,27 @@ function drawing(printer, index) {
 const playIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l17 10L4 22z"/></svg>';
 const openingIcon = '<svg class="opening" viewBox="0 0 160 62" aria-hidden="true"><path d="M8 12H152M28 58H132"/><path class="tip" d="M68 2H92V28L84 38H76L68 28Z"/></svg>';
 
+const isBambu = printer => printer.brand === "bambu";
+
+function addTools(box, printer) {
+  if (!isBambu(printer)) return;
+  const tools = document.createElement("div"), saved = bambus.find(({ id }) => id === printer.id);
+  tools.className = "tools";
+  if (canWatch) {
+    const files = add(tools, "button", "Arquivos");
+    files.type = "button";
+    files.setAttribute("aria-label", `Arquivos de ${printer.printer}`);
+    files.addEventListener("click", () => openFiles(printer));
+  }
+  if (saved) {
+    const edit = add(tools, "button", "Editar");
+    edit.type = "button";
+    edit.setAttribute("aria-label", `Editar ${printer.printer}`);
+    edit.addEventListener("click", () => openBambu(saved));
+  }
+  if (tools.children.length) box.append(tools);
+}
+
 function activeCard(printer, index, readAt) {
   const box = document.createElement("article");
   box.className = `active ${printer.state}`;
@@ -218,7 +277,7 @@ function activeCard(printer, index, readAt) {
     const facts = add(box, "dl", "");
     if (printer.minutes_left) {
       const time = add(facts, "div", ""), moves = printer.state === "printing";
-      const end = new Date((readAt + printer.minutes_left * 60) * 1000);
+      const end = new Date(((isBambu(printer) ? Date.now() / 1000 : readAt) + printer.minutes_left * 60) * 1000);
       const isToday = end.toDateString() === new Date().toDateString();
       add(time, "dt", moves ? (isToday ? "Termina às" : `Termina ${end.toLocaleDateString("pt-BR", { weekday: "long" })} às`) : "Falta imprimir");
       add(time, "dd", moves ? hour(end) : duration(printer.minutes_left), "number");
@@ -238,6 +297,7 @@ function activeCard(printer, index, readAt) {
     play.append("Ver câmera");
     play.addEventListener("click", event => openCamera(printer, event.currentTarget.closest("article")));
   }
+  addTools(what, printer);
   return box;
 }
 
@@ -249,6 +309,7 @@ function restingCard(printer) {
   const problem = problemOf(printer), why = problem ? problem[0].toLowerCase() : reasonOf(printer);
   const last = { finished: `Terminou ${printer.file || "a última impressão"}`, stopped: "A última impressão foi cancelada", failed: `A última impressão falhou${why ? `: ${why}` : ""}` }[printer.outcome];
   if (last) add(box, "p", last, "soft");
+  addTools(box, printer);
   return box;
 }
 
@@ -327,6 +388,7 @@ function endCamera(camera, note) {
   clearTimeout(camera.timer);
   clearInterval(camera.pulse);
   camera.peer?.close();
+  camera.abort?.abort();
   camera.frame.remove();
   camera.note.textContent = note;
   camera.liveAt = 0;
@@ -338,6 +400,7 @@ function startCamera(camera) {
   clearTimeout(camera.timer);
   clearInterval(camera.pulse);
   camera.peer?.close();
+  camera.abort?.abort();
   camera.frame?.remove();
   camera.isAway = false;
   camera.liveAt = 0;
@@ -346,6 +409,7 @@ function startCamera(camera) {
   camera.screen.classList.add("starting");
   camera.note.textContent = "Abrindo a câmera…";
   if (camera.isDirect) return playDirect(camera);
+  if (camera.isPictures) return playPictures(camera);
   const frame = camera.frame = document.createElement("iframe");
   frame.title = `Câmera de ${camera.name}`;
   frame.setAttribute("sandbox", "allow-scripts");
@@ -407,6 +471,49 @@ async function playDirect(camera) {
   }
 }
 
+async function playPictures(camera) {
+  const canvas = camera.frame = document.createElement("canvas"), abort = camera.abort = new AbortController();
+  const isOld = () => camera.frame !== canvas || abort.signal.aborted;
+  canvas.style.visibility = "hidden";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `Câmera de ${camera.name}`);
+  camera.view.append(canvas);
+  const wait = () => { clearTimeout(camera.timer); camera.timer = setTimeout(() => loseDirect(camera, "A imagem não chegou."), 25000); };
+  wait();
+  try {
+    const answer = await fetch(`/api/bambu/${camera.id}/watch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: abort.signal });
+    if (!answer.ok) { const { error } = await answer.json(); if (!isOld()) loseDirect(camera, error); return; }
+    const reader = answer.body.getReader();
+    let kept = new Uint8Array(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const joined = new Uint8Array(kept.length + value.length);
+      joined.set(kept);
+      joined.set(value, kept.length);
+      kept = joined;
+      let newest = null;
+      while (kept.length >= 4) {
+        const size = new DataView(kept.buffer, kept.byteOffset).getUint32(0);
+        if (kept.length < 4 + size) break;
+        newest = kept.slice(4, 4 + size);
+        kept = kept.subarray(4 + size);
+      }
+      if (!newest) continue;
+      const picture = await createImageBitmap(new Blob([newest], { type: "image/jpeg" }));
+      if (isOld()) return;
+      if (canvas.width !== picture.width || canvas.height !== picture.height) { canvas.width = picture.width; canvas.height = picture.height; }
+      canvas.getContext("2d").drawImage(picture, 0, 0);
+      picture.close();
+      if (!camera.liveAt) { camera.wasLive = true; showLive(camera); }
+      wait();
+    }
+    if (!isOld()) loseDirect(camera, "A impressora encerrou a câmera.");
+  } catch {
+    if (!isOld()) loseDirect(camera, "A câmera não abriu.");
+  }
+}
+
 function closeCamera(camera) {
   endCamera(camera, "");
   camera.screen.remove();
@@ -426,7 +533,7 @@ function openCamera(printer, card, isQuiet) {
   again.type = "button";
   again.innerHTML = playIcon;
   again.setAttribute("aria-label", `Ver de novo a câmera de ${printer.printer}`);
-  const camera = { id: printer.id, name: printer.printer, card, screen, view, note, again, isDirect: Boolean(printer.isDirect), frame: null, peer: null, timer: 0, pulse: 0, liveAt: 0, wasLive: false, isAway: false };
+  const camera = { id: printer.id, name: printer.printer, card, screen, view, note, again, isDirect: Boolean(printer.isDirect), isPictures: isBambu(printer), frame: null, peer: null, timer: 0, pulse: 0, liveAt: 0, wasLive: false, isAway: false };
   const controls = add(screen, "div", "", "controls");
   add(controls, "span", "Ao vivo", "sign");
   const size = add(controls, "button", "Ampliar"), full = add(controls, "button", "Tela cheia"), stop = add(controls, "button", "Fechar", "stop");
@@ -474,7 +581,7 @@ function keepOpen(id, isOpen) {
   try { localStorage.setItem("open-cameras", JSON.stringify(isOpen ? [...open, id] : open)); } catch {}
 }
 
-let angles = [], canManage = false, knownPrinters = [];
+let angles = [], bambus = [], canManage = false, knownPrinters = [];
 const tiles = new Map(), strips = new Map();
 
 function angleTile(angle) {
@@ -543,8 +650,8 @@ function openForm(angle) {
   form.showModal();
 }
 
-async function sendForm(method, path, body) {
-  const buttons = [find("camera-save"), find("camera-remove")];
+async function sendForm(form, method, path, body) {
+  const buttons = [find(`${form}-save`), find(`${form}-remove`)];
   for (const button of buttons) button.disabled = true;
   let problem = "";
   try {
@@ -555,11 +662,10 @@ async function sendForm(method, path, body) {
     problem = "O programa não está respondendo.";
   }
   for (const button of buttons) button.disabled = false;
-  find("camera-problem").textContent = problem;
-  find("camera-problem").hidden = !problem;
+  find(`${form}-problem`).textContent = problem;
+  find(`${form}-problem`).hidden = !problem;
   if (problem) return false;
-  find("camera-form").close();
-  find("camera-address").value = "";
+  find(`${form}-form`).close();
   await refresh();
   return true;
 }
@@ -571,13 +677,118 @@ find("camera-form").addEventListener("submit", async event => {
   event.preventDefault();
   const id = find("camera-form").dataset.id, isMoved = Boolean(find("camera-address").value.trim());
   const camera = { id, name: find("camera-name").value, address: find("camera-address").value, printer: Number(find("camera-printer").value) };
-  if (await sendForm("POST", "/api/cameras", JSON.stringify(camera)) && isMoved && cameras.has(id)) startCamera(cameras.get(id));
+  if (await sendForm("camera", "POST", "/api/cameras", JSON.stringify(camera)) && isMoved && cameras.has(id)) startCamera(cameras.get(id));
 });
 find("camera-remove").addEventListener("click", async event => {
   if (event.currentTarget.textContent === "Remover") { event.currentTarget.textContent = "Remover mesmo?"; return; }
   const { id } = find("camera-form").dataset;
-  if (await sendForm("DELETE", `/api/cameras/${id}`)) keepOpen(id, false);
+  if (await sendForm("camera", "DELETE", `/api/cameras/${id}`)) keepOpen(id, false);
 });
+
+function openBambu(saved) {
+  const form = find("bambu-form");
+  form.dataset.id = saved?.id || 0;
+  find("bambu-title").textContent = saved ? "Editar impressora" : "Adicionar impressora Bambu Lab";
+  find("bambu-name").value = saved?.name || "";
+  find("bambu-address").value = saved?.address || "";
+  find("bambu-code").value = "";
+  find("bambu-code").required = !saved;
+  find("bambu-code").placeholder = saved ? "O mesmo de antes" : "";
+  find("bambu-card").value = saved?.card_gb || "";
+  find("bambu-problem").hidden = true;
+  find("bambu-remove").hidden = !saved;
+  find("bambu-remove").textContent = "Remover";
+  form.showModal();
+}
+find("bambu-add").addEventListener("click", () => openBambu());
+find("bambu-cancel").addEventListener("click", () => find("bambu-form").close());
+find("bambu-form").addEventListener("close", () => { find("bambu-code").value = ""; });
+find("bambu-form").addEventListener("submit", event => {
+  event.preventDefault();
+  sendForm("bambu", "POST", "/api/bambu", JSON.stringify({ id: Number(find("bambu-form").dataset.id), name: find("bambu-name").value, address: find("bambu-address").value, code: find("bambu-code").value, card_gb: Number(find("bambu-card").value) }));
+});
+find("bambu-remove").addEventListener("click", event => {
+  if (event.currentTarget.textContent === "Remover") { event.currentTarget.textContent = "Remover mesmo?"; return; }
+  sendForm("bambu", "DELETE", `/api/bambu/${find("bambu-form").dataset.id}`);
+});
+
+const sizeOf = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB` : `${Math.ceil(bytes / 1e6)} MB`;
+let filesOf = null;
+
+async function askFiles(method, body) {
+  const printer = filesOf;
+  find("files-problem").hidden = true;
+  for (const button of find("files-list").querySelectorAll("button")) button.disabled = true;
+  try {
+    const answer = await fetch(`/api/bambu/${printer.id}/files`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const result = await answer.json();
+    if (filesOf !== printer) return null;
+    if (answer.ok) return result;
+    find("files-problem").textContent = result.error;
+  } catch {
+    find("files-problem").textContent = "O programa não está respondendo.";
+  }
+  find("files-problem").hidden = false;
+  return null;
+}
+
+function eraser(parent, text, label, paths) {
+  const button = add(parent, "button", text, "remove");
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", async () => {
+    if (!button.dataset.sure) {
+      button.dataset.sure = "yes";
+      button.textContent = "Apagar mesmo?";
+      button.setAttribute("aria-label", `${label}: confirmar`);
+      return;
+    }
+    find("files-note").textContent = "Apagando…";
+    await askFiles("DELETE", { paths });
+    const problem = find("files-problem").hidden ? "" : find("files-problem").textContent;
+    await loadFiles();
+    if (problem && filesOf) { find("files-problem").textContent = problem; find("files-problem").hidden = false; }
+  });
+}
+
+async function loadFiles() {
+  find("files-note").textContent = "Lendo o cartão da impressora…";
+  const found = await askFiles("POST", {});
+  if (!filesOf) return;
+  find("files-list").replaceChildren();
+  find("files-meter").hidden = true;
+  find("files-note").textContent = "";
+  if (!found) return;
+  const card = found.card_gb * 1e9;
+  find("files-note").textContent = card ? `${sizeOf(found.used)} ocupados de ${found.card_gb} GB (${Math.min(100, Math.round(100 * found.used / card))}%)` : `${sizeOf(found.used)} ocupados. Para ver a porcentagem, informe o tamanho do cartão em Editar, no computador principal.`;
+  find("files-meter").hidden = !card;
+  if (card) find("files-meter").value = Math.min(1, found.used / card);
+  for (const [kind, title, all] of [["model", "Arquivos 3D", "Apagar todos os arquivos 3D"], ["video", "Vídeos", "Apagar todos os vídeos"]]) {
+    const files = found.files.filter(file => file.kind === kind).sort((one, other) => other.size - one.size);
+    const group = add(find("files-list"), "div", "", "group"), total = files.reduce((sum, file) => sum + file.size, 0);
+    add(group, "strong", files.length ? `${title}: ${files.length}, ${sizeOf(total)}` : `${title}: nenhum`);
+    if (!files.length) continue;
+    eraser(group, all, all, files.map(file => file.path));
+    const list = add(find("files-list"), "ul", "");
+    for (const file of files) {
+      const row = add(list, "li", ""), name = file.path.split("/").pop();
+      add(row, "span", name).title = file.path;
+      add(row, "span", sizeOf(file.size), "soft");
+      eraser(row, "Apagar", `Apagar ${name}`, [file.path]);
+    }
+  }
+}
+
+function openFiles(printer) {
+  filesOf = { id: printer.id };
+  find("files-title").textContent = `Arquivos de ${printer.printer}`;
+  find("files-list").replaceChildren();
+  find("files-meter").hidden = true;
+  find("files").showModal();
+  loadFiles();
+}
+find("files-close").addEventListener("click", () => find("files").close());
+find("files").addEventListener("close", () => { filesOf = null; });
 
 function showPrinters(printers, readAt) {
   const isResting = printer => ["idle", "offline"].includes(printer.state);
@@ -650,9 +861,13 @@ async function refresh() {
     angles = isSecureContext && view.cameras || [];
     canManage = isSecureContext && Boolean(view.manage_cameras);
     find("camera-add").hidden = !canManage;
+    bambus = view.bambus || [];
+    find("bambu-add").hidden = !view.manage_printers;
     if (!view.signed_in) {
       if (view.sign_in_url) find("open").href = view.sign_in_url;
       else fail("Falta entrar na conta Anycubic no computador principal.");
+    }
+    if (!view.signed_in && !view.printers?.length) {
       knownPrinters = [];
       showPrinters([], 0);
       shownList = "";
@@ -665,7 +880,7 @@ async function refresh() {
     showAlerts();
     printers.sort(byErrorThenName);
     canWatch = Boolean(view.camera) && isSecureContext;
-    const list = JSON.stringify([printers, canWatch, angles, canManage, new Date().toDateString()]);
+    const list = JSON.stringify([printers, canWatch, angles, bambus, canManage, new Date().toDateString()]);
     const focused = document.activeElement?.dataset?.printer;
     if (list !== shownList) showPrinters(printers, view.read_at);
     if (list !== shownList && focused) find("list").querySelector(`[data-printer="${focused}"]`)?.focus();

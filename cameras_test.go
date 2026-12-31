@@ -142,7 +142,7 @@ func newCameraServer(t *testing.T, all ...camera) *server {
 	t.Helper()
 	list := newTestList(t, t.TempDir())
 	list.all = all
-	return &server{source: &fakeSource{signedIn: true}, state: "mine", cameras: list, live: newTestLive(t), watcherAddress: netip.MustParseAddr("192.0.2.20")}
+	return &server{source: &fakeSource{signedIn: true}, state: "mine", cameras: list, live: newTestLive(t), watchers: []netip.Addr{netip.MustParseAddr("192.0.2.20")}}
 }
 
 func newOffer(t *testing.T) (*webrtc.PeerConnection, string) {

@@ -262,7 +262,7 @@ func TestCameraPageIsSandboxed(t *testing.T) {
 
 func TestCameraOpensOnTheAllowedComputer(t *testing.T) {
 	source := &fakeSource{signedIn: true, printers: []anycubic.Status{{PrinterID: 1, State: anycubic.Printing}}}
-	service := &server{source: source, state: "mine", watcherAddress: netip.MustParseAddr("192.0.2.20")}
+	service := &server{source: source, state: "mine", watchers: []netip.Addr{netip.MustParseAddr("192.0.2.20")}}
 	from := func(address string) func(*http.Request) {
 		return func(r *http.Request) { r.RemoteAddr = address }
 	}
@@ -295,5 +295,53 @@ func TestCameraOpensOnTheAllowedComputer(t *testing.T) {
 	}
 	if answer := askOn(service, true, "POST", "/api/sign-in", `{"address":"good"}`, from("192.0.2.20:5000")); answer.Code != http.StatusForbidden {
 		t.Errorf("sign-in: got %d", answer.Code)
+	}
+}
+
+func TestCameraWorksAtTheSharedAddress(t *testing.T) {
+	const share = "192.0.2.10:8377"
+	source := &fakeSource{signedIn: true, printers: []anycubic.Status{{PrinterID: 1, State: anycubic.Printing}}}
+	watchers, err := parseWatchers("192.0.2.20, 192.0.2.21")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &server{source: source, state: "mine", watchers: watchers, share: share}
+	status(t, service)
+	from := func(address, host, origin string) func(*http.Request) {
+		return func(r *http.Request) {
+			r.RemoteAddr, r.Host = address, host
+			r.Header.Set("Origin", origin)
+		}
+	}
+	for _, test := range []struct {
+		address, host, origin string
+		code                  int
+	}{
+		{"192.0.2.20:5000", share, "http://" + share, http.StatusOK},
+		{"192.0.2.21:5000", share, "http://" + share, http.StatusOK},
+		{"192.0.2.21:5000", listenAddress, "http://" + listenAddress, http.StatusOK},
+		{"192.0.2.22:5000", share, "http://" + share, http.StatusNotFound},
+		{"192.0.2.20:5000", share, "http://" + listenAddress, http.StatusForbidden},
+		{"192.0.2.20:5000", "192.0.2.99:8377", "http://192.0.2.99:8377", http.StatusForbidden},
+	} {
+		if answer := askOn(service, true, "POST", "/api/camera", `{"printer":1}`, from(test.address, test.host, test.origin)); answer.Code != test.code {
+			t.Errorf("%+v: got %d", test, answer.Code)
+		}
+	}
+	page := askOn(service, true, "GET", "/camera", "", from("192.0.2.20:5000", share, ""))
+	if policy := page.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "http://"+share+"/camera.js") {
+		t.Errorf("got %s", policy)
+	}
+	if answer := askOn(service, true, "POST", "/api/sign-in", `{"address":"good"}`, from("192.0.2.20:5000", share, "http://"+share)); answer.Code != http.StatusForbidden {
+		t.Errorf("sign-in: got %d", answer.Code)
+	}
+}
+
+func TestWatcherList(t *testing.T) {
+	if got, err := parseWatchers(""); err != nil || len(got) != 0 {
+		t.Errorf("empty: got %v, %v", got, err)
+	}
+	if _, err := parseWatchers("192.0.2.20,nonsense"); err == nil {
+		t.Error("nonsense was accepted")
 	}
 }
