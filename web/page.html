@@ -61,7 +61,7 @@ dt, .layer { font-size: 18px; }
 .watching .picture, .watching .play { display: none; }
 .screen { --panel: #0c141b; --light: #e8eff5; --quiet: #a9b9c7; flex: 0 1 480px; order: -1; min-width: min(100%, 260px); background: var(--panel); color: var(--light); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
 .view { position: relative; aspect-ratio: 16 / 9; display: grid; gap: 14px; place-content: center; justify-items: center; text-align: center; padding: 12px; }
-.view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.view iframe, .view video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
 .live .view { cursor: zoom-in; }
 .large .live .view, .live:fullscreen .view { cursor: zoom-out; }
 .view p { font-size: 18px; }
@@ -83,6 +83,26 @@ dt, .layer { font-size: 18px; }
 .large .screen { flex: 1 1 100%; max-width: max(300px, calc((100vh - 150px) * 16 / 9)); margin-inline: auto; }
 .screen:fullscreen { max-width: none; border-radius: 0; }
 .screen:fullscreen .view { flex: 1; aspect-ratio: auto; }
+.angles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 20px; align-items: start; }
+.angles:empty { display: none; }
+.angle { gap: 12px 20px; padding: 14px; }
+.angle.large { grid-column: 1 / -1; }
+.angle .what { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding-left: 4px; }
+.angle h2 { flex: 1 1 120px; }
+.angle .what button { margin: 0; }
+.angle .what .edit { background: none; color: var(--ink); padding-inline: 10px; }
+.angle .edit:hover { text-decoration: underline; text-underline-offset: 4px; }
+.angle .screen { flex: 1 1 100%; }
+#camera-form { width: min(560px, calc(100vw - 32px)); padding: 24px 28px; border: 0; border-radius: 6px; background: var(--card); color: var(--text); }
+#camera-form::backdrop { background: rgb(0 0 0 / .55); }
+#camera-form form { display: grid; gap: 18px; }
+#camera-form select { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: var(--back); border: 1px solid var(--soft); border-radius: 6px; }
+#camera-form .soft { margin-top: 6px; overflow-wrap: anywhere; }
+#camera-problem { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 10px 14px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.actions button { margin: 0; }
+.actions .plain { background: none; color: var(--text); }
+#camera-remove { margin-left: auto; background: var(--bad); color: var(--bad-ink); }
 #failure { background: var(--bad); color: var(--bad-ink); border-radius: 6px; padding: 14px 20px; }
 #enter { background: var(--card); border-radius: 6px; padding: 24px 28px; max-width: 620px; display: grid; gap: 18px; }
 ol { margin: 0; padding-left: 24px; display: grid; gap: 16px; }
@@ -107,8 +127,19 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
   <div><button id="send">Entrar</button></div>
 </form>
 <section id="list" aria-label="Impressoras"></section>
-<p><button id="notify" hidden>Avisar também fora da página</button> <button id="install" hidden>Instalar aplicativo</button></p>
+<section id="angles" class="angles" aria-label="Outras câmeras"></section>
+<p><button id="camera-add" type="button" hidden>Adicionar câmera</button> <button id="notify" hidden>Avisar também fora da página</button> <button id="install" hidden>Instalar aplicativo</button></p>
 </main>
+<dialog id="camera-form" aria-labelledby="camera-title">
+<form>
+  <h2 id="camera-title"></h2>
+  <div><label for="camera-name">Nome</label><input id="camera-name" maxlength="60" autocomplete="off" placeholder="Bancada" required></div>
+  <div><label for="camera-address">Endereço RTSP</label><input id="camera-address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="camera-help"><p class="soft" id="camera-help"></p></div>
+  <div><label for="camera-printer">Mostrar em</label><select id="camera-printer"></select></div>
+  <p id="camera-problem" role="alert" hidden></p>
+  <div class="actions"><button id="camera-save">Salvar</button><button id="camera-cancel" type="button" class="plain">Cancelar</button><button id="camera-remove" type="button">Remover</button></div>
+</form>
+</dialog>
 <template id="drawing">
 <svg viewBox="0 0 200 200" role="img">
 <defs><clipPath><rect x="0" width="200"/></clipPath></defs>
@@ -288,12 +319,14 @@ function showAll() {
 find("all").addEventListener("click", () => {
   const closed = watchable.filter(({ printer }) => !cameras.has(printer.id));
   if (closed.length) for (const { printer, card } of closed) openCamera(printer, card);
-  else for (const camera of [...cameras.values()]) closeCamera(camera);
+  else for (const camera of [...cameras.values()]) { closeCamera(camera); if (camera.isDirect) keepOpen(camera.id, false); }
   find("all").focus({ preventScroll: true });
 });
 
 function endCamera(camera, note) {
   clearTimeout(camera.timer);
+  clearInterval(camera.pulse);
+  camera.peer?.close();
   camera.frame.remove();
   camera.note.textContent = note;
   camera.liveAt = 0;
@@ -303,6 +336,8 @@ function endCamera(camera, note) {
 
 function startCamera(camera) {
   clearTimeout(camera.timer);
+  clearInterval(camera.pulse);
+  camera.peer?.close();
   camera.frame?.remove();
   camera.isAway = false;
   camera.liveAt = 0;
@@ -310,6 +345,7 @@ function startCamera(camera) {
   camera.screen.classList.remove("live");
   camera.screen.classList.add("starting");
   camera.note.textContent = "Abrindo a câmera…";
+  if (camera.isDirect) return playDirect(camera);
   const frame = camera.frame = document.createElement("iframe");
   frame.title = `Câmera de ${camera.name}`;
   frame.setAttribute("sandbox", "allow-scripts");
@@ -318,6 +354,57 @@ function startCamera(camera) {
   frame.style.visibility = "hidden";
   camera.view.append(frame);
   camera.timer = setTimeout(() => endCamera(camera, "A imagem não chegou."), 40000);
+}
+
+function showLive(camera) {
+  clearTimeout(camera.timer);
+  camera.note.textContent = "";
+  camera.screen.classList.replace("starting", "live");
+  camera.frame.style.visibility = "visible";
+  camera.liveAt = Date.now();
+}
+
+const retrySeconds = 10, frozenSeconds = 6;
+
+function loseDirect(camera, note) {
+  if (!camera.wasLive) return endCamera(camera, note);
+  endCamera(camera, "Sem imagem. Tentando de novo…");
+  camera.timer = setTimeout(() => startCamera(camera), retrySeconds * 1000);
+}
+
+async function playDirect(camera) {
+  const video = camera.frame = document.createElement("video"), peer = camera.peer = new RTCPeerConnection();
+  const isOld = () => camera.frame !== video || !video.isConnected;
+  video.muted = video.autoplay = video.playsInline = true;
+  video.style.visibility = "hidden";
+  video.setAttribute("aria-label", `Câmera ${camera.name}`);
+  camera.view.append(video);
+  camera.timer = setTimeout(() => loseDirect(camera, "A imagem não chegou."), 25000);
+  const { receiver } = peer.addTransceiver("video", { direction: "recvonly" });
+  if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 0;
+  peer.addEventListener("track", event => { video.srcObject = new MediaStream([event.track]); });
+  peer.addEventListener("connectionstatechange", () => { if (peer.connectionState === "failed" && !isOld()) loseDirect(camera, "A imagem não chegou."); });
+  video.addEventListener("playing", () => {
+    if (isOld() || camera.liveAt) return;
+    camera.wasLive = true;
+    showLive(camera);
+    let shown = -1, movedAt = Date.now();
+    camera.pulse = setInterval(() => {
+      const count = video.getVideoPlaybackQuality().totalVideoFrames;
+      if (count !== shown || document.hidden) { shown = count; movedAt = Date.now(); }
+      else if (Date.now() - movedAt > frozenSeconds * 1000) loseDirect(camera, "");
+    }, 1000);
+  });
+  try {
+    await peer.setLocalDescription(await peer.createOffer());
+    const answer = await fetch(`/api/cameras/${camera.id}/watch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ offer: peer.localDescription.sdp }) });
+    const result = await answer.json();
+    if (isOld()) return;
+    if (!answer.ok) return loseDirect(camera, result.error);
+    await peer.setRemoteDescription({ type: "answer", sdp: result.answer });
+  } catch {
+    if (!isOld()) loseDirect(camera, "A câmera não abriu.");
+  }
 }
 
 function closeCamera(camera) {
@@ -329,8 +416,9 @@ function closeCamera(camera) {
   showAll();
 }
 
-function openCamera(printer, card) {
+function openCamera(printer, card, isQuiet) {
   if (cameras.has(printer.id)) closeCamera(cameras.get(printer.id));
+  const focusOn = button => { if (!isQuiet) button.focus({ preventScroll: true }); };
   const screen = add(card, "div", "", "screen"), view = add(screen, "div", "", "view");
   view.innerHTML = openingIcon;
   const again = add(view, "button", "", "again"), note = add(view, "p", "");
@@ -338,7 +426,7 @@ function openCamera(printer, card) {
   again.type = "button";
   again.innerHTML = playIcon;
   again.setAttribute("aria-label", `Ver de novo a câmera de ${printer.printer}`);
-  const camera = { id: printer.id, name: printer.printer, card, screen, view, note, again, frame: null, timer: 0, liveAt: 0, isAway: false };
+  const camera = { id: printer.id, name: printer.printer, card, screen, view, note, again, isDirect: Boolean(printer.isDirect), frame: null, peer: null, timer: 0, pulse: 0, liveAt: 0, wasLive: false, isAway: false };
   const controls = add(screen, "div", "", "controls");
   add(controls, "span", "Ao vivo", "sign");
   const size = add(controls, "button", "Ampliar"), full = add(controls, "button", "Tela cheia"), stop = add(controls, "button", "Fechar", "stop");
@@ -358,11 +446,12 @@ function openCamera(printer, card) {
     full.textContent = isFull ? "Sair da tela cheia" : "Tela cheia";
     size.hidden = isFull;
   });
-  stop.addEventListener("click", () => closeCamera(camera));
+  stop.addEventListener("click", () => { closeCamera(camera); if (camera.isDirect) keepOpen(camera.id, false); });
   again.addEventListener("click", event => { event.stopPropagation(); startCamera(camera); stop.focus({ preventScroll: true }); });
   card.classList.add("watching");
   cameras.set(printer.id, camera);
-  stop.focus({ preventScroll: true });
+  if (camera.isDirect) keepOpen(camera.id, true);
+  focusOn(stop);
   startCamera(camera);
   showAll();
 }
@@ -379,10 +468,122 @@ document.addEventListener("visibilitychange", () => {
   for (const camera of cameras.values()) if (camera.isAway) startCamera(camera);
 });
 
+const readOpen = () => { try { return JSON.parse(localStorage.getItem("open-cameras")) || []; } catch { return []; } };
+function keepOpen(id, isOpen) {
+  const open = readOpen().filter(old => old !== id);
+  try { localStorage.setItem("open-cameras", JSON.stringify(isOpen ? [...open, id] : open)); } catch {}
+}
+
+let angles = [], canManage = false, knownPrinters = [];
+const tiles = new Map(), strips = new Map();
+
+function angleTile(angle) {
+  const card = document.createElement("article"), tile = { card, target: { id: angle.id, printer: angle.name, isDirect: true }, angle };
+  card.className = "active angle";
+  const what = add(card, "div", "", "what");
+  tile.title = add(what, "h2", angle.name);
+  tile.edit = add(what, "button", "Editar", "edit");
+  tile.edit.type = "button";
+  tile.edit.addEventListener("click", () => openForm(tile.angle));
+  const play = tile.play = add(what, "button", "", "play");
+  play.type = "button";
+  play.innerHTML = playIcon;
+  play.append("Ver câmera");
+  play.addEventListener("click", () => openCamera(tile.target, card));
+  return tile;
+}
+
+function showAngles(printers) {
+  for (const [id, tile] of tiles) {
+    if (angles.some(angle => angle.id === id)) continue;
+    if (cameras.has(id)) closeCamera(cameras.get(id));
+    tile.card.remove();
+    tiles.delete(id);
+  }
+  const fresh = [];
+  for (const angle of angles) {
+    if (!tiles.has(angle.id)) { tiles.set(angle.id, angleTile(angle)); fresh.push(angle.id); }
+    const tile = tiles.get(angle.id);
+    tile.angle = angle;
+    tile.target.printer = tile.title.textContent = angle.name;
+    tile.edit.hidden = !canManage;
+    tile.edit.setAttribute("aria-label", `Editar câmera ${angle.name}`);
+    tile.play.setAttribute("aria-label", `Ver câmera ${angle.name}`);
+    let home = find("angles");
+    if (printers.some(printer => printer.id === angle.printer)) {
+      if (!strips.has(angle.printer)) strips.set(angle.printer, Object.assign(document.createElement("div"), { className: "angles" }));
+      home = strips.get(angle.printer);
+    }
+    if (tile.card.parentNode === home) continue;
+    home.append(tile.card);
+    if (cameras.has(angle.id)) startCamera(cameras.get(angle.id));
+  }
+  for (const [id, strip] of strips) if (!strip.children.length) { strip.remove(); strips.delete(id); }
+  return () => { for (const id of fresh) if (readOpen().includes(id)) openCamera(tiles.get(id).target, tiles.get(id).card, true); };
+}
+
+const directTargets = () => [...tiles.values()].map(({ target, card }) => ({ printer: target, card }));
+
+function openForm(angle) {
+  const form = find("camera-form");
+  form.dataset.id = angle?.id || "";
+  find("camera-title").textContent = angle ? "Editar câmera" : "Adicionar câmera";
+  find("camera-name").value = angle?.name || "";
+  find("camera-address").value = "";
+  find("camera-address").required = !angle;
+  find("camera-address").placeholder = angle ? "O mesmo de antes" : "rtsp://usuario:senha@192.168.0.50:554/…";
+  find("camera-help").textContent = angle ? "Preencha só se mudou. O endereço salvo não aparece aqui porque pode ter senha." : "Está no manual ou no aplicativo da câmera. Ela precisa enviar H.264. O endereço fica só neste computador.";
+  const choices = [new Option("Câmera geral, sem impressora", ""), ...knownPrinters.map(printer => new Option(printer.printer, printer.id))];
+  if (angle?.printer && !knownPrinters.some(printer => printer.id === angle.printer)) choices.push(new Option("A impressora de antes", angle.printer));
+  find("camera-printer").replaceChildren(...choices);
+  find("camera-printer").value = angle?.printer || "";
+  find("camera-problem").hidden = true;
+  find("camera-remove").hidden = !angle;
+  find("camera-remove").textContent = "Remover";
+  form.showModal();
+}
+
+async function sendForm(method, path, body) {
+  const buttons = [find("camera-save"), find("camera-remove")];
+  for (const button of buttons) button.disabled = true;
+  let problem = "";
+  try {
+    const answer = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body });
+    const result = await answer.json();
+    if (!answer.ok) problem = result.error;
+  } catch {
+    problem = "O programa não está respondendo.";
+  }
+  for (const button of buttons) button.disabled = false;
+  find("camera-problem").textContent = problem;
+  find("camera-problem").hidden = !problem;
+  if (problem) return false;
+  find("camera-form").close();
+  find("camera-address").value = "";
+  await refresh();
+  return true;
+}
+
+find("camera-add").addEventListener("click", () => openForm());
+find("camera-cancel").addEventListener("click", () => find("camera-form").close());
+find("camera-form").addEventListener("close", () => { find("camera-address").value = ""; });
+find("camera-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const id = find("camera-form").dataset.id, isMoved = Boolean(find("camera-address").value.trim());
+  const camera = { id, name: find("camera-name").value, address: find("camera-address").value, printer: Number(find("camera-printer").value) };
+  if (await sendForm("POST", "/api/cameras", JSON.stringify(camera)) && isMoved && cameras.has(id)) startCamera(cameras.get(id));
+});
+find("camera-remove").addEventListener("click", async event => {
+  if (event.currentTarget.textContent === "Remover") { event.currentTarget.textContent = "Remover mesmo?"; return; }
+  const { id } = find("camera-form").dataset;
+  if (await sendForm("DELETE", `/api/cameras/${id}`)) keepOpen(id, false);
+});
+
 function showPrinters(printers, readAt) {
   const isResting = printer => ["idle", "offline"].includes(printer.state);
-  for (const camera of [...cameras.values()]) if (!printers.some(printer => printer.id === camera.id && !isResting(printer))) closeCamera(camera);
-  const cards = printers.map((printer, index) => {
+  for (const camera of [...cameras.values()]) if (!camera.isDirect && !printers.some(printer => printer.id === camera.id && !isResting(printer))) closeCamera(camera);
+  const openNew = showAngles(printers);
+  const printerCards = printers.map((printer, index) => {
     if (isResting(printer)) return restingCard(printer);
     const fresh = activeCard(printer, index, readAt);
     if (!cameras.has(printer.id)) return fresh;
@@ -395,6 +596,7 @@ function showPrinters(printers, readAt) {
     if (facts) card.querySelector(".what").after(facts);
     return card;
   });
+  const cards = printers.flatMap((printer, index) => strips.has(printer.id) ? [printerCards[index], strips.get(printer.id)] : [printerCards[index]]);
   const list = find("list");
   for (const old of [...list.children]) if (!cards.includes(old)) old.remove();
   let next = null;
@@ -404,7 +606,9 @@ function showPrinters(printers, readAt) {
     if (card.parentNode !== list) list.insertBefore(card, next);
     next = card;
   }
-  watchable = canWatch ? printers.flatMap((printer, index) => isResting(printer) ? [] : [{ printer, card: cards[index] }]) : [];
+  watchable = canWatch ? printers.flatMap((printer, index) => isResting(printer) ? [] : [{ printer, card: printerCards[index] }]) : [];
+  watchable.push(...directTargets());
+  openNew();
   showAll();
 }
 
@@ -422,11 +626,7 @@ addEventListener("message", async event => {
       if (frame.isConnected) endCamera(camera, "O programa não está respondendo.");
     }
   } else if (state === "live") {
-    clearTimeout(camera.timer);
-    camera.note.textContent = "";
-    camera.screen.classList.replace("starting", "live");
-    frame.style.visibility = "visible";
-    camera.liveAt = Date.now();
+    showLive(camera);
   } else if (state === "unsupported") {
     endCamera(camera, "Este navegador não consegue mostrar a câmera.");
   } else if (state === "ended") {
@@ -444,24 +644,25 @@ async function refresh() {
     const view = await answer.json();
     find("enter").hidden = view.signed_in || !view.sign_in_url;
     fail(view.failure);
+    angles = isSecureContext && view.cameras || [];
+    canManage = isSecureContext && Boolean(view.manage_cameras);
+    find("camera-add").hidden = !canManage;
     if (!view.signed_in) {
       if (view.sign_in_url) find("open").href = view.sign_in_url;
       else fail("Falta entrar na conta Anycubic no computador principal.");
-      for (const camera of [...cameras.values()]) closeCamera(camera);
-      find("list").replaceChildren();
-      watchable = [];
-      showAll();
+      knownPrinters = [];
+      showPrinters([], 0);
       shownList = "";
       find("headline").textContent = "Impressoras";
       find("when").textContent = "";
       return;
     }
-    const printers = view.printers || [];
+    const printers = knownPrinters = view.printers || [];
     alerts = view.alerts || [];
     showAlerts();
     printers.sort(byErrorThenName);
     canWatch = Boolean(view.camera) && isSecureContext;
-    const list = JSON.stringify([printers, canWatch, new Date().toDateString()]);
+    const list = JSON.stringify([printers, canWatch, angles, canManage, new Date().toDateString()]);
     const focused = document.activeElement?.dataset?.printer;
     if (list !== shownList) showPrinters(printers, view.read_at);
     if (list !== shownList && focused) find("list").querySelector(`[data-printer="${focused}"]`)?.focus();

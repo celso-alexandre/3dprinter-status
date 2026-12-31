@@ -240,18 +240,14 @@ func TestErrorsNeverCarryTheCode(t *testing.T) {
 	}
 }
 
-func TestStoreIsPrivate(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "folder", "session.json")
+func TestLoadOldSessionFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
 	if empty, err := Load(path); err != nil || empty != (Session{}) {
 		t.Fatalf("got %v", err)
 	}
 	want := Session{AccessToken: "a", Token: "b", ComputerID: "c"}
-	if err := Save(path, want); err != nil {
+	if err := os.WriteFile(path, []byte(`{"access_token":"a","token":"b","computer_id":"c"}`), 0o600); err != nil {
 		t.Fatal(err)
-	}
-	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v, %v", info.Mode(), err)
 	}
 	if got, err := Load(path); err != nil || got != want {
 		t.Fatalf("round trip failed: %v", err)

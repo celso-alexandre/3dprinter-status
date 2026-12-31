@@ -22,17 +22,23 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(folder, "session.json")
-	session, err := anycubic.Load(path)
+	past, err := openHistory(filepath.Join(folder, "history.db"))
+	if err != nil {
+		return fmt.Errorf("history.db: %w", err)
+	}
+	secret, err := openKey(filepath.Join(folder, "key"))
+	if err != nil {
+		return err
+	}
+	store, session, err := openSession(past.db, secret, filepath.Join(folder, "session.json"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "3dprinter-status:", err)
 	}
-	past, err := openHistory(filepath.Join(folder, "history.db"))
+	cameras, err := openCameraList(past.db, secret)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "3dprinter-status: nothing will be recorded: history:", err)
+		fmt.Fprintln(os.Stderr, "3dprinter-status: RTSP cameras are off:", err)
 	}
-	save := func(session anycubic.Session) error { return anycubic.Save(path, session) }
-	return serve(anycubic.New(session, save), past, *share, watcherAddress)
+	return serve(anycubic.New(session, store.save), past, cameras, *share, watcherAddress)
 }
 
 func main() {

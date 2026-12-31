@@ -2,7 +2,7 @@
 
 A small, read-only status page and API for Anycubic printers that stay on the Anycubic cloud. **LAN Mode stays off, and the phone app keeps working.**
 
-Shows idle, preparing, printing (percent, layer, time left), paused, error and offline. The page is in Portuguese. One Go program; the only dependency is a pure Go SQLite, [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite).
+Shows idle, preparing, printing (percent, layer, time left), paused, error and offline. The page is in Portuguese. One Go program, nothing else to install. It is built with a pure Go SQLite, [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite), and, for RTSP cameras, [gortsplib](https://github.com/bluenviron/gortsplib) and [pion/webrtc](https://github.com/pion/webrtc).
 
 > **Unofficial.** Anycubic has no public API. This uses the same cloud requests as their slicer, including the fixed client id and signing values every copy of it carries. Anycubic can change or block this at any time, and it may be against their terms. Not affiliated with Anycubic.
 
@@ -58,7 +58,7 @@ Every state change is recorded, with its reason, from the first run on. The page
 
 Times are exact to about 30 seconds. When this program or the cloud does not answer for more than 3 minutes, that time is left out, not guessed. An error that survives a lost connection or a restart counts once.
 
-It is a SQLite file, `~/.config/anycubic-status/history.db`, mode 0600, with the tables `printer`, `period` and `job`. Nothing is ever deleted from it.
+It is a SQLite file, `~/.config/anycubic-status/history.db`, mode 0600, with the tables `printer`, `period` and `job`, plus `camera` for the RTSP cameras and `session` for the sign-in. No history is ever deleted from it.
 
 ## Claude and other MCP clients
 
@@ -94,11 +94,31 @@ That computer must open the page as `http://127.0.0.1:8377/printers`, through a 
 
 Agora's player (`web/agora.js`, unmodified) runs in a sandboxed frame that cannot reach the page, the API or the session.
 
+## Other cameras (RTSP)
+
+Most network cameras can show your printers from another angle. On the computer itself, choose "Adicionar câmera", give it a name and its RTSP address, and show it either as a general camera or under one printer. Up to 16.
+
+Browsers cannot play RTSP, so this program reads the camera and passes the same video on over WebRTC, without converting it. Each camera is read once, however many people watch, and only while someone does, plus one minute. There is no sound. A viewer that falls behind skips frames instead of lagging, and a camera that was playing and stops is tried again every 10 seconds. Each browser remembers which cameras were open.
+
+In the camera's own settings:
+
+- Choose **H.264**. H.265 is not supported; the second stream of an H.265 camera often is H.264
+- Set the key frame (I-frame) interval to 1 second: the picture can only start on a key frame
+- Turn B-frames off, if it has them
+
+The same computers can watch as for the printer cameras: this one, and the one named with `-camera-for`. Only this one can add, change or remove them. The program reaches the camera over TCP, usually port 554. The video leaves on UDP port 8377, or the port given to `-share`; the computer named with `-camera-for` must reach that port directly, since a TCP port forward does not carry it.
+
+- `POST /api/cameras`: add or change one: `name`, `address`, `printer` (0 for none) and, to change, `id`
+- `DELETE /api/cameras/{id}`
+- `POST /api/cameras/{id}/watch`: takes a WebRTC `offer`, gives the `answer`
+
 ## Security
 
 - No code to print, pause, stop or change anything. The only command it can send opens the camera
-- The session is kept in `~/.config/anycubic-status/session.json`, mode 0600, and never logged. It can control the printers, so treat it as a password
-- The program talks only to `cloud-universe.anycubic.com`; the browser also talks to Agora while a camera is open
+- The Anycubic session and the RTSP addresses, with their passwords, are kept in the same SQLite file as the history, encrypted with AES-256-GCM. They are never logged or sent to a page. The session can control the printers
+- The random key is in `~/.config/anycubic-status/key`, mode 0600, made on the first run. A copy of the database alone gives nothing away, but whoever has both files can read everything: keep them apart in backups. Without the key, sign in and type the camera addresses again
+- A `session.json` from an older version is moved into the database and deleted on the first run
+- The program talks only to `cloud-universe.anycubic.com` and the RTSP cameras you add; the browser also talks to Agora while a camera is open
 
 ## Credits
 

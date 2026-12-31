@@ -57,6 +57,8 @@ type server struct {
 	watch          watcher
 	history        *history
 	watcherAddress netip.Addr
+	cameras        *cameraList
+	live           *live
 }
 
 type view struct {
@@ -65,6 +67,8 @@ type view struct {
 	SignIn   string            `json:"sign_in_url,omitempty"`
 	Printers []anycubic.Status `json:"printers"`
 	Alerts   []alert           `json:"alerts"`
+	Cameras  []cameraView      `json:"cameras,omitempty"`
+	Manage   bool              `json:"manage_cameras,omitempty"`
 	ReadAt   int64             `json:"read_at,omitempty"`
 	Expires  int64             `json:"expires,omitempty"`
 	Failure  string            `json:"failure,omitempty"`
@@ -160,8 +164,12 @@ func sendFile(name, kind string) http.HandlerFunc {
 	}
 }
 
+func isFromPage(r *http.Request) bool {
+	return r.Host == listenAddress && r.Header.Get("Origin") == "http://"+listenAddress && r.Header.Get("Content-Type") == "application/json"
+}
+
 func (s *server) openCamera(w http.ResponseWriter, r *http.Request) {
-	if r.Host != listenAddress || r.Header.Get("Origin") != "http://"+listenAddress || r.Header.Get("Content-Type") != "application/json" {
+	if !isFromPage(r) {
 		reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
 		return
 	}
@@ -252,7 +260,11 @@ func (s *server) handler(isShared bool) http.Handler {
 		if isShared {
 			result.SignIn = ""
 		}
-		result.Camera = result.SignedIn && s.mayWatch(isShared, r)
+		mayWatch := s.mayWatch(isShared, r)
+		result.Camera = result.SignedIn && mayWatch
+		if s.live != nil && s.cameras != nil && mayWatch {
+			result.Cameras, result.Manage = s.cameras.views(), !isShared
+		}
 		reply(w, http.StatusOK, result)
 	})
 	forWatchers := func(next http.HandlerFunc) http.HandlerFunc {
@@ -268,8 +280,24 @@ func (s *server) handler(isShared bool) http.Handler {
 	routes.HandleFunc("GET /camera.js", forWatchers(sendFile("camera.js", "text/javascript; charset=utf-8")))
 	routes.HandleFunc("GET /agora.js", forWatchers(sendFile("agora.js", "text/javascript; charset=utf-8")))
 	routes.HandleFunc("POST /api/camera", forWatchers(s.openCamera))
+	fromPage := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !isFromPage(r) {
+				reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
+				return
+			}
+			next(w, r)
+		}
+	}
+	if s.live != nil && s.cameras != nil {
+		routes.HandleFunc("POST /api/cameras/{id}/watch", forWatchers(fromPage(s.watchCamera)))
+		if !isShared {
+			routes.HandleFunc("POST /api/cameras", fromPage(s.putCamera))
+			routes.HandleFunc("DELETE /api/cameras/{id}", fromPage(s.removeCamera))
+		}
+	}
 	routes.HandleFunc("POST /api/sign-in", func(w http.ResponseWriter, r *http.Request) {
-		if isShared || r.Host != listenAddress || r.Header.Get("Origin") != "http://"+listenAddress || r.Header.Get("Content-Type") != "application/json" {
+		if isShared || !isFromPage(r) {
 			reply(w, http.StatusForbidden, map[string]string{"error": "Pedido recusado."})
 			return
 		}
@@ -326,8 +354,16 @@ func listen(address string, handler http.Handler) error {
 	return listener.ListenAndServe()
 }
 
-func serve(source source, past *history, share string, watcherAddress netip.Addr) error {
-	service := &server{source: source, history: past, state: anycubic.NewState(), watcherAddress: watcherAddress}
+func serve(source source, past *history, cameras *cameraList, share string, watcherAddress netip.Addr) error {
+	service := &server{source: source, history: past, state: anycubic.NewState(), watcherAddress: watcherAddress, cameras: cameras}
+	addresses := []string{listenAddress}
+	if share != "" && watcherAddress.IsValid() {
+		addresses = append(addresses, share)
+	}
+	var err error
+	if service.live, err = newLive(addresses...); err != nil {
+		fmt.Fprintln(os.Stderr, "3dprinter-status: RTSP cameras are off:", err)
+	}
 	ended := make(chan error, 2)
 	go service.keepReading()
 	go func() { ended <- listen(listenAddress, service.handler(false)) }()

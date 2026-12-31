@@ -15,6 +15,7 @@ func StoreFolder() (string, error) {
 	return filepath.Join(folder, "anycubic-status"), nil
 }
 
+// Load reads the plain session file that older versions kept.
 func Load(path string) (Session, error) {
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -28,27 +29,4 @@ func Load(path string) (Session, error) {
 		return Session{}, errors.New("the saved Anycubic session is damaged: sign in again")
 	}
 	return session, nil
-}
-
-func Save(path string, session Session) error {
-	content, err := json.Marshal(session)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".anycubic-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temporary.Name())
-	if _, err := temporary.Write(content); err != nil {
-		temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporary.Name(), path)
 }
