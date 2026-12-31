@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -79,7 +80,11 @@ func (s Session) Expires() time.Time {
 	return time.Unix(claims.Expires, 0)
 }
 
+// Client may be used by several goroutines. Requests go one at a time, so that a renewed session is never renewed twice.
 type Client struct {
+	mutex   sync.Mutex
+	files   sync.Mutex
+	channel *Channel
 	base    string
 	http    *http.Client
 	session Session
@@ -202,6 +207,8 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 }
 
 func (c *Client) SignIn(ctx context.Context, address, state string) error {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	code, err := codeFrom(address, state)
 	if err != nil {
 		return err
@@ -268,14 +275,20 @@ func (c *Client) mayRenew(now time.Time) bool {
 }
 
 func (c *Client) SignedIn() bool {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	return c.session.Token != ""
 }
 
 func (c *Client) Expires() time.Time {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	return c.session.Expires()
 }
 
 func (c *Client) read(ctx context.Context, method, path string, query url.Values, body, into any) error {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	if c.session.Token == "" {
 		return ErrSignInNeeded
 	}
@@ -305,13 +318,24 @@ func (c *Client) read(ctx context.Context, method, path string, query url.Values
 	return nil
 }
 
-func (c *Client) Status(ctx context.Context) ([]Status, error) {
+func (c *Client) token() string {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.session.Token
+}
+
+func (c *Client) printers(ctx context.Context) ([]printer, error) {
 	var printers []printer
 	err := c.read(ctx, http.MethodPost, pathPrinters, nil, map[string]any{
 		"page": 1, "limit": 1000, "is_farm": 0, "query_status": 0, "printer_id": 0, "machine_type": 0,
 		"bulk_id": 0, "query_project": 0, "sort_by": 0, "type": "FDM", "label_name": nil, "printer_ids": []int{},
 		"ams_info": map[string]any{"use_ams": false, "padding2": 0, "padding1": 0, "padding": 0, "ams_box_mapping": []int{}},
 	}, &printers)
+	return printers, err
+}
+
+func (c *Client) Status(ctx context.Context) ([]Status, error) {
+	printers, err := c.printers(ctx)
 	if err != nil {
 		return nil, err
 	}

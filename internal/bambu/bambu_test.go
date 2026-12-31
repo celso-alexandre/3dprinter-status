@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
+	"github.com/celso-alexandre/3dprinter-status/internal/mqtt"
 )
 
 const testSerial = "0300TEST0000001"
@@ -70,18 +71,18 @@ func broker(messages ...[]byte) func(net.Conn) {
 	return func(connection net.Conn) {
 		reader := bufio.NewReader(connection)
 		for {
-			kind, body, err := readPacket(reader)
+			kind, body, err := mqtt.ReadPacket(reader)
 			if err != nil {
 				return
 			}
 			switch {
-			case kind == packetConnect && bytes.HasSuffix(body, text("secret")):
-				connection.Write([]byte{packetConnAck, 2, 0, 0})
-			case kind == packetConnect:
-				connection.Write([]byte{packetConnAck, 2, 0, 5})
-			case kind == packetPublish && bytes.Contains(body, []byte("pushall")):
+			case kind == mqtt.Connect && bytes.HasSuffix(body, mqtt.Text("secret")):
+				connection.Write([]byte{mqtt.ConnAck, 2, 0, 0})
+			case kind == mqtt.Connect:
+				connection.Write([]byte{mqtt.ConnAck, 2, 0, 5})
+			case kind == mqtt.Publish && bytes.Contains(body, []byte("pushall")):
 				for _, message := range messages {
-					connection.Write(packet(packetPublish, text("device/"+testSerial+"/report"), message))
+					connection.Write(mqtt.Packet(mqtt.Publish, mqtt.Text("device/"+testSerial+"/report"), message))
 				}
 			}
 		}
@@ -309,7 +310,7 @@ func TestListsAndDeletesFiles(t *testing.T) {
 	address := serve(t, config, memory.serve(config))
 	client := New(Printer{Serial: testSerial, Code: "secret", Pin: pin}, Job{}, func(Job) {})
 	files, err := client.filesAt(t.Context(), address)
-	want := []File{{"/cache/vaso ç.3mf", 2000000, Model}, {"/timelapse/video.mp4", 3000000, Video}, {"/cube  two.gcode.3mf", 1000000, Model}, {"/settings.bin", 10, Other}}
+	want := []anycubic.File{{Path: "/cache/vaso ç.3mf", Size: 2000000, Kind: anycubic.Model}, {Path: "/timelapse/video.mp4", Size: 3000000, Kind: anycubic.Video}, {Path: "/cube  two.gcode.3mf", Size: 1000000, Kind: anycubic.Model}, {Path: "/settings.bin", Size: 10, Kind: anycubic.Other}}
 	if err != nil || !slices.Equal(files, want) {
 		t.Fatalf("got %+v, %v", files, err)
 	}

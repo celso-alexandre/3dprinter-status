@@ -53,7 +53,7 @@ func Check(ctx context.Context, address, code string) (serial, pin string, err e
 	if err != nil {
 		return "", "", err
 	}
-	defer opened.connection.Close()
+	defer opened.Close()
 	return opened.serial, opened.pin, nil
 }
 
@@ -104,8 +104,8 @@ func (c *Client) listen(ctx context.Context, address string) error {
 	if err != nil {
 		return err
 	}
-	defer context.AfterFunc(ctx, func() { opened.connection.Close() })()
-	defer opened.connection.Close()
+	defer context.AfterFunc(ctx, func() { opened.Close() })()
+	defer opened.Close()
 	if err := errors.Join(opened.subscribe(), opened.askAll()); err != nil {
 		return fmt.Errorf("%w: %w", ErrSilent, err)
 	}
@@ -121,23 +121,22 @@ func (c *Client) listen(ctx context.Context, address string) error {
 			case <-ended:
 				return
 			case <-ping.C:
-				err = opened.send(packet(packetPing))
+				err = opened.Ping()
 			case <-ask.C:
 				err = opened.askAll()
 			}
 			if err != nil {
-				opened.connection.Close()
+				opened.Close()
 				return
 			}
 		}
 	}()
 	for {
-		opened.connection.SetReadDeadline(time.Now().Add(longSilence))
-		kind, body, err := readPacket(opened.reader)
+		_, topic, message, err := opened.Next(time.Now().Add(longSilence))
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrSilent, err)
 		}
-		if message, isMessage := messageOf(kind, body); isMessage {
+		if topic != "" {
 			c.hear(message, time.Now())
 		}
 	}

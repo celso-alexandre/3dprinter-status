@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,10 +24,8 @@ import (
 )
 
 const (
-	mostBambus   = 16
-	longestCode  = 32
-	biggestCard  = 2048
-	filesTimeout = 2 * time.Minute
+	mostBambus  = 16
+	longestCode = 32
 )
 
 var (
@@ -36,7 +33,6 @@ var (
 	errBambuName    = errors.New("wrong printer name")
 	errBambuAddress = errors.New("wrong printer address")
 	errBambuCode    = errors.New("wrong access code")
-	errBambuCard    = errors.New("wrong card size")
 	errTooMany      = errors.New("too many printers")
 )
 
@@ -47,14 +43,12 @@ CREATE TABLE IF NOT EXISTS bambu (
 	address TEXT NOT NULL,
 	code    BLOB NOT NULL,
 	pin     TEXT NOT NULL,
-	card_gb INTEGER NOT NULL,
 	job     TEXT NOT NULL
 );
 `
 
 type bambuPrinter struct {
 	bambu.Printer
-	cardGB int64
 	client *bambu.Client
 	stop   context.CancelFunc
 }
@@ -64,7 +58,6 @@ type bambuView struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	Address string `json:"address"`
-	CardGB  int64  `json:"card_gb,omitempty"`
 }
 
 type bambuList struct {
@@ -79,7 +72,17 @@ func openBambuList(db *sql.DB, secret cipher.AEAD) (*bambuList, error) {
 	if _, err := db.Exec(bambuSchema); err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT serial, name, address, code, pin, card_gb, job FROM bambu ORDER BY rowid`)
+	// The first version kept the card size here.
+	var hasSize bool
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('bambu') WHERE name = 'card_gb'`).Scan(&hasSize); err != nil {
+		return nil, err
+	}
+	if hasSize {
+		if _, err := db.Exec(`ALTER TABLE bambu DROP COLUMN card_gb`); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := db.Query(`SELECT serial, name, address, code, pin, job FROM bambu ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +92,7 @@ func openBambuList(db *sql.DB, secret cipher.AEAD) (*bambuList, error) {
 		saved := &bambuPrinter{}
 		var sealed []byte
 		var jobText string
-		if err := rows.Scan(&saved.Serial, &saved.Name, &saved.Address, &sealed, &saved.Pin, &saved.cardGB, &jobText); err != nil {
+		if err := rows.Scan(&saved.Serial, &saved.Name, &saved.Address, &sealed, &saved.Pin, &jobText); err != nil {
 			return nil, err
 		}
 		var job bambu.Job
@@ -138,12 +141,15 @@ func (l *bambuList) views() []bambuView {
 	defer l.mutex.Unlock()
 	views := []bambuView{}
 	for _, printer := range l.all {
-		views = append(views, bambuView{ID: bambu.IDOf(printer.Serial), Name: printer.Name, Address: printer.Address, CardGB: printer.cardGB})
+		views = append(views, bambuView{ID: bambu.IDOf(printer.Serial), Name: printer.Name, Address: printer.Address})
 	}
 	return views
 }
 
 func (l *bambuList) find(id int64) *bambuPrinter {
+	if l == nil {
+		return nil
+	}
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	for _, printer := range l.all {
@@ -162,9 +168,6 @@ func (l *bambuList) put(ctx context.Context, changed bambuView, code string) err
 	}
 	if address, err := netip.ParseAddr(changed.Address); err != nil || !address.Is4() || !address.IsPrivate() {
 		return errBambuAddress
-	}
-	if changed.CardGB < 0 || changed.CardGB > biggestCard {
-		return errBambuCard
 	}
 	before := l.find(changed.ID)
 	if changed.ID != 0 && before == nil {
@@ -190,9 +193,9 @@ func (l *bambuList) put(ctx context.Context, changed bambuView, code string) err
 		return errTooMany
 	}
 	sealed := l.secret.Seal(nil, nil, []byte(code), []byte(serial))
-	if _, err := l.db.Exec(`INSERT INTO bambu (serial, name, address, code, pin, card_gb, job) VALUES (?, ?, ?, ?, ?, ?, '{}')
-		ON CONFLICT (serial) DO UPDATE SET name = excluded.name, address = excluded.address, code = excluded.code, pin = excluded.pin, card_gb = excluded.card_gb`,
-		serial, changed.Name, changed.Address, sealed, pin, changed.CardGB); err != nil {
+	if _, err := l.db.Exec(`INSERT INTO bambu (serial, name, address, code, pin, job) VALUES (?, ?, ?, ?, ?, '{}')
+		ON CONFLICT (serial) DO UPDATE SET name = excluded.name, address = excluded.address, code = excluded.code, pin = excluded.pin`,
+		serial, changed.Name, changed.Address, sealed, pin); err != nil {
 		return err
 	}
 	if index >= 0 {
@@ -203,7 +206,7 @@ func (l *bambuList) put(ctx context.Context, changed bambuView, code string) err
 	if err := l.db.QueryRow(`SELECT job FROM bambu WHERE serial = ?`, serial).Scan(&jobText); err == nil {
 		json.Unmarshal([]byte(jobText), &job)
 	}
-	saved := &bambuPrinter{Printer: bambu.Printer{Serial: serial, Name: changed.Name, Address: changed.Address, Code: code, Pin: pin}, cardGB: changed.CardGB}
+	saved := &bambuPrinter{Printer: bambu.Printer{Serial: serial, Name: changed.Name, Address: changed.Address, Code: code, Pin: pin}}
 	l.start(saved, job)
 	if index >= 0 {
 		l.all[index] = saved
@@ -241,16 +244,10 @@ func refuseBambu(w http.ResponseWriter, err error) {
 		status, text = http.StatusBadRequest, "O endereço IP precisa ser da sua rede, como 192.168.0.50."
 	case errors.Is(err, errBambuCode):
 		status, text = http.StatusBadRequest, "Digite o código de acesso que aparece na tela da impressora."
-	case errors.Is(err, errBambuCard):
-		status, text = http.StatusBadRequest, "O tamanho do cartão é em GB, como 32."
 	case errors.Is(err, bambu.ErrCode):
 		text = "A impressora recusou o código de acesso. Confira na tela dela."
 	case errors.Is(err, bambu.ErrIdentity):
 		status, text = http.StatusConflict, "Outra impressora ou aparelho responde nesse endereço. Confira o IP na tela da impressora."
-	case errors.Is(err, bambu.ErrPrinting):
-		status, text = http.StatusConflict, "Só dá para apagar com a impressora ligada e livre."
-	case errors.Is(err, bambu.ErrNoFile):
-		status, text = http.StatusConflict, "A lista mudou na impressora. Abra os arquivos de novo."
 	case errors.Is(err, bambu.ErrSilent):
 		text = "A impressora não respondeu. Ela está ligada e na mesma rede?"
 	}
@@ -276,84 +273,23 @@ func (s *server) putBambu(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// allowSlow lifts the limits meant for quick requests: a printer takes its time.
-func allowSlow(w http.ResponseWriter) {
-	control := http.NewResponseController(w)
-	control.SetReadDeadline(time.Time{})
-	control.SetWriteDeadline(time.Now().Add(filesTimeout + time.Minute))
-}
-
-func bambuID(r *http.Request) int64 {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	return id
-}
-
 func (s *server) removeBambu(w http.ResponseWriter, r *http.Request) {
-	if err := s.bambus.remove(bambuID(r)); err != nil {
+	if err := s.bambus.remove(printerID(r)); err != nil {
 		refuseBambu(w, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *server) listFiles(w http.ResponseWriter, r *http.Request) {
-	printer := s.bambus.find(bambuID(r))
-	if printer == nil {
-		refuseBambu(w, errNoBambu)
-		return
-	}
-	allowSlow(w)
-	ctx, cancel := context.WithTimeout(r.Context(), filesTimeout)
-	defer cancel()
-	files, err := printer.client.Files(ctx)
-	if err != nil {
-		refuseBambu(w, err)
-		return
-	}
-	var used int64
-	for _, file := range files {
-		used += file.Size
-	}
-	if files == nil {
-		files = []bambu.File{}
-	}
-	reply(w, http.StatusOK, map[string]any{"files": files, "used": used, "card_gb": printer.cardGB})
-}
-
-func (s *server) deleteFiles(w http.ResponseWriter, r *http.Request) {
-	printer := s.bambus.find(bambuID(r))
-	if printer == nil {
-		refuseBambu(w, errNoBambu)
-		return
-	}
-	var body struct {
-		Paths []string `json:"paths"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body) != nil || len(body.Paths) == 0 {
-		reply(w, http.StatusBadRequest, map[string]string{"error": "Escolha os arquivos."})
-		return
-	}
-	allowSlow(w)
-	ctx, cancel := context.WithTimeout(r.Context(), filesTimeout)
-	defer cancel()
-	deleted, err := printer.client.Delete(ctx, body.Paths)
-	fmt.Fprintf(os.Stderr, "3dprinter-status: %s: %d of %d files deleted for %s\n", printer.Name, deleted, len(body.Paths), r.RemoteAddr)
-	if err != nil {
-		refuseBambu(w, err)
-		return
-	}
-	reply(w, http.StatusOK, map[string]int{"deleted": deleted})
-}
-
 // watchBambu sends pictures one after the other, each after its size in 4 bytes.
 func (s *server) watchBambu(w http.ResponseWriter, r *http.Request) {
-	printer := s.bambus.find(bambuID(r))
+	printer := s.bambus.find(printerID(r))
 	if printer == nil {
 		refuseBambu(w, errNoBambu)
 		return
 	}
 	io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, 1<<10))
-	allowSlow(w)
+	allowSlow(w, time.Minute)
 	pictures, leave := printer.client.Watch()
 	defer leave()
 	isStarted := false

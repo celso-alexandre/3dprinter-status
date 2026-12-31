@@ -123,6 +123,8 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
 #files li span { min-width: 0; overflow-wrap: anywhere; }
 #files li .soft { flex: none; margin: 0 0 0 auto; white-space: nowrap; }
 #files li button { flex: none; margin: 0; }
+#memory input { flex: 1 1 120px; width: auto; margin: 0; }
+#memory button { margin: 0; }
 #files .group { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 </style>
 </head>
@@ -160,7 +162,6 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
   <div><label for="bambu-name">Nome</label><input id="bambu-name" maxlength="60" autocomplete="off" placeholder="A1 mini" required></div>
   <div><label for="bambu-address">Endereço IP</label><input id="bambu-address" autocomplete="off" inputmode="decimal" placeholder="192.168.0.50" aria-describedby="bambu-help" required><p class="soft" id="bambu-help">Na tela da impressora: Configurações, Rede (WLAN). Lá estão o IP e o código de acesso.</p></div>
   <div><label for="bambu-code">Código de acesso</label><input id="bambu-code" type="password" maxlength="32" autocomplete="off" spellcheck="false"></div>
-  <div><label for="bambu-card">Tamanho do cartão de memória, em GB</label><input id="bambu-card" type="number" min="1" max="2048" aria-describedby="card-help"><p class="soft" id="card-help">Opcional. Serve para mostrar quanto do cartão está ocupado.</p></div>
   <p id="bambu-problem" role="alert" hidden></p>
   <div class="actions"><button id="bambu-save">Salvar</button><button id="bambu-cancel" type="button" class="plain">Cancelar</button><button id="bambu-remove" class="remove" type="button">Remover</button></div>
 </form>
@@ -171,6 +172,7 @@ input { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; font
   <p id="files-note" role="status"></p>
   <p id="files-problem" role="alert" hidden></p>
   <meter id="files-meter" min="0" max="1" high="0.85" aria-label="Espaço ocupado" hidden></meter>
+  <form id="memory" hidden><label for="memory-size">Tamanho da memória da impressora, em GB</label><div class="group"><input id="memory-size" type="number" min="0.5" max="4096" step="any" required><button>Salvar</button></div></form>
   <div id="files-list"></div>
   <div class="actions"><button id="files-close" type="button">Fechar</button></div>
 </div>
@@ -241,10 +243,9 @@ const openingIcon = '<svg class="opening" viewBox="0 0 160 62" aria-hidden="true
 const isBambu = printer => printer.brand === "bambu";
 
 function addTools(box, printer) {
-  if (!isBambu(printer)) return;
   const tools = document.createElement("div"), saved = bambus.find(({ id }) => id === printer.id);
   tools.className = "tools";
-  if (canWatch) {
+  if (canWatch && printer.state !== "offline") {
     const files = add(tools, "button", "Arquivos");
     files.type = "button";
     files.setAttribute("aria-label", `Arquivos de ${printer.printer}`);
@@ -694,7 +695,6 @@ function openBambu(saved) {
   find("bambu-code").value = "";
   find("bambu-code").required = !saved;
   find("bambu-code").placeholder = saved ? "O mesmo de antes" : "";
-  find("bambu-card").value = saved?.card_gb || "";
   find("bambu-problem").hidden = true;
   find("bambu-remove").hidden = !saved;
   find("bambu-remove").textContent = "Remover";
@@ -705,7 +705,7 @@ find("bambu-cancel").addEventListener("click", () => find("bambu-form").close())
 find("bambu-form").addEventListener("close", () => { find("bambu-code").value = ""; });
 find("bambu-form").addEventListener("submit", event => {
   event.preventDefault();
-  sendForm("bambu", "POST", "/api/bambu", JSON.stringify({ id: Number(find("bambu-form").dataset.id), name: find("bambu-name").value, address: find("bambu-address").value, code: find("bambu-code").value, card_gb: Number(find("bambu-card").value) }));
+  sendForm("bambu", "POST", "/api/bambu", JSON.stringify({ id: Number(find("bambu-form").dataset.id), name: find("bambu-name").value, address: find("bambu-address").value, code: find("bambu-code").value }));
 });
 find("bambu-remove").addEventListener("click", event => {
   if (event.currentTarget.textContent === "Remover") { event.currentTarget.textContent = "Remover mesmo?"; return; }
@@ -720,7 +720,7 @@ async function askFiles(method, body) {
   find("files-problem").hidden = true;
   for (const button of find("files-list").querySelectorAll("button")) button.disabled = true;
   try {
-    const answer = await fetch(`/api/bambu/${printer.id}/files`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const answer = await fetch(`/api/printers/${printer.id}/files`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const result = await answer.json();
     if (filesOf !== printer) return null;
     if (answer.ok) return result;
@@ -743,26 +743,36 @@ function eraser(parent, text, label, paths) {
       button.setAttribute("aria-label", `${label}: confirmar`);
       return;
     }
+    const mine = filesOf;
     find("files-note").textContent = "Apagando…";
     await askFiles("DELETE", { paths });
+    if (filesOf !== mine) return;
     const problem = find("files-problem").hidden ? "" : find("files-problem").textContent;
     await loadFiles();
-    if (problem && filesOf) { find("files-problem").textContent = problem; find("files-problem").hidden = false; }
+    if (problem && filesOf === mine) { find("files-problem").textContent = problem; find("files-problem").hidden = false; }
   });
 }
 
+let lastFound = null;
+function showUsed(found) {
+  const card = found.memory_gb * 1e9;
+  find("files-note").textContent = card ? `${sizeOf(found.used)} ocupados de ${found.memory_gb.toLocaleString("pt-BR")} GB (${Math.min(100, Math.round(100 * found.used / card))}%)` : `${sizeOf(found.used)} ocupados. Informe o tamanho da memória para ver a porcentagem.`;
+  find("files-meter").hidden = !card;
+  find("memory").hidden = false;
+  find("memory-size").value = found.memory_gb || "";
+  if (card) find("files-meter").value = Math.min(1, found.used / card);
+}
+
 async function loadFiles() {
-  find("files-note").textContent = "Lendo o cartão da impressora…";
-  const found = await askFiles("POST", {});
-  if (!filesOf) return;
+  find("files-note").textContent = "Lendo a memória da impressora…";
+  const mine = filesOf, found = await askFiles("POST", {});
+  if (filesOf !== mine) return;
   find("files-list").replaceChildren();
-  find("files-meter").hidden = true;
+  find("files-meter").hidden = find("memory").hidden = true;
   find("files-note").textContent = "";
   if (!found) return;
-  const card = found.card_gb * 1e9;
-  find("files-note").textContent = card ? `${sizeOf(found.used)} ocupados de ${found.card_gb} GB (${Math.min(100, Math.round(100 * found.used / card))}%)` : `${sizeOf(found.used)} ocupados. Para ver a porcentagem, informe o tamanho do cartão em Editar, no computador principal.`;
-  find("files-meter").hidden = !card;
-  if (card) find("files-meter").value = Math.min(1, found.used / card);
+  lastFound = found;
+  showUsed(found);
   for (const [kind, title, all] of [["model", "Arquivos 3D", "Apagar todos os arquivos 3D"], ["video", "Vídeos", "Apagar todos os vídeos"]]) {
     const files = found.files.filter(file => file.kind === kind).sort((one, other) => other.size - one.size);
     const group = add(find("files-list"), "div", "", "group"), total = files.reduce((sum, file) => sum + file.size, 0);
@@ -777,18 +787,38 @@ async function loadFiles() {
       eraser(row, "Apagar", `Apagar ${name}`, [file.path]);
     }
   }
+  const rest = found.files.filter(file => file.kind === "other").reduce((sum, file) => sum + file.size, 0);
+  if (rest) add(find("files-list"), "p", `Registros e outros arquivos da própria impressora: ${sizeOf(rest)}. Não dá para apagar por aqui.`, "soft");
 }
 
 function openFiles(printer) {
   filesOf = { id: printer.id };
   find("files-title").textContent = `Arquivos de ${printer.printer}`;
   find("files-list").replaceChildren();
-  find("files-meter").hidden = true;
+  find("files-meter").hidden = find("memory").hidden = true;
   find("files").showModal();
   loadFiles();
 }
+find("memory").addEventListener("submit", async event => {
+  event.preventDefault();
+  const printer = filesOf;
+  find("files-problem").hidden = true;
+  try {
+    const answer = await fetch(`/api/printers/${printer.id}/memory`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gb: Number(find("memory-size").value) }) });
+    if (filesOf !== printer) return;
+    if (answer.ok) {
+      const gb = Number(find("memory-size").value);
+      showUsed({ ...lastFound, memory_gb: gb });
+      return;
+    }
+    find("files-problem").textContent = (await answer.json()).error;
+  } catch {
+    find("files-problem").textContent = "O programa não está respondendo.";
+  }
+  find("files-problem").hidden = false;
+});
 find("files-close").addEventListener("click", () => find("files").close());
-find("files").addEventListener("close", () => { filesOf = null; });
+find("files").addEventListener("close", () => { if (!find("files").open) filesOf = null; });
 
 function showPrinters(printers, readAt) {
   const isResting = printer => ["idle", "offline"].includes(printer.state);

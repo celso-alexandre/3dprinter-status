@@ -58,7 +58,13 @@ func run() error {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "3dprinter-status: Bambu Lab printers are off:", err)
 	}
-	return serve(anycubic.New(session, store.save), past, cameras, bambus, *share, watchers)
+	cloud := anycubic.New(session, store.save)
+	if channel, err := anycubic.LoadChannel(filepath.Join(folder, "anycubic-channel.pem")); err == nil {
+		cloud.UseChannel(channel)
+	} else {
+		fmt.Fprintln(os.Stderr, "3dprinter-status: files on Anycubic printers are off:", err)
+	}
+	return serve(cloud, past, cameras, bambus, *share, watchers)
 }
 
 func main() {

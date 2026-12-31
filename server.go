@@ -42,6 +42,8 @@ type source interface {
 	SignIn(ctx context.Context, address, state string) error
 	Status(ctx context.Context) ([]anycubic.Status, error)
 	OpenCamera(ctx context.Context, printerID int64) (anycubic.Ticket, error)
+	Files(ctx context.Context, printerID int64) ([]anycubic.File, error)
+	DeleteFiles(ctx context.Context, printerID int64, paths []string) (int, error)
 }
 
 type server struct {
@@ -332,10 +334,11 @@ func (s *server) handler(isShared bool) http.Handler {
 			routes.HandleFunc("DELETE /api/cameras/{id}", fromPage(s.removeCamera))
 		}
 	}
+	routes.HandleFunc("POST /api/printers/{id}/files", forWatchers(fromPage(s.listFiles)))
+	routes.HandleFunc("DELETE /api/printers/{id}/files", forWatchers(fromPage(s.deleteFiles)))
+	routes.HandleFunc("PUT /api/printers/{id}/memory", forWatchers(fromPage(s.setMemory)))
 	if s.bambus != nil {
 		routes.HandleFunc("POST /api/bambu/{id}/watch", forWatchers(fromPage(s.watchBambu)))
-		routes.HandleFunc("POST /api/bambu/{id}/files", forWatchers(fromPage(s.listFiles)))
-		routes.HandleFunc("DELETE /api/bambu/{id}/files", forWatchers(fromPage(s.deleteFiles)))
 		if !isShared {
 			routes.HandleFunc("POST /api/bambu", fromPage(s.putBambu))
 			routes.HandleFunc("DELETE /api/bambu/{id}", fromPage(s.removeBambu))

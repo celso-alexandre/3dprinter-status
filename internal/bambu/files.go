@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
 
 const (
@@ -24,33 +26,9 @@ const (
 )
 
 var (
-	ErrPrinting = errors.New("the printer is printing")
-	ErrNoFile   = errors.New("no such file on the printer")
+	ErrPrinting = anycubic.ErrNotFree
+	ErrNoFile   = anycubic.ErrNoFile
 )
-
-type Kind string
-
-const (
-	Model Kind = "model"
-	Video Kind = "video"
-	Other Kind = "other"
-)
-
-type File struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
-	Kind Kind   `json:"kind"`
-}
-
-func kindOf(name string) Kind {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".3mf", ".gcode", ".stl", ".step", ".stp":
-		return Model
-	case ".mp4", ".avi":
-		return Video
-	}
-	return Other
-}
 
 // ftp is a session with the printer's memory card: FTP inside TLS from the first byte.
 type ftp struct {
@@ -186,12 +164,12 @@ func entryOf(line string) (entry, bool) {
 	return entry{name: name, size: size, isFolder: fields[0][0] == 'd'}, true
 }
 
-func (f *ftp) all(ctx context.Context, folder string, depth int) ([]File, error) {
+func (f *ftp) all(ctx context.Context, folder string, depth int) ([]anycubic.File, error) {
 	lines, err := f.list(ctx, folder)
 	if err != nil {
 		return nil, err
 	}
-	var files []File
+	var files []anycubic.File
 	for _, line := range lines {
 		found, isEntry := entryOf(line)
 		if !isEntry {
@@ -199,7 +177,7 @@ func (f *ftp) all(ctx context.Context, folder string, depth int) ([]File, error)
 		}
 		full := path.Join(folder, found.name)
 		if !found.isFolder {
-			files = append(files, File{Path: full, Size: found.size, Kind: kindOf(found.name)})
+			files = append(files, anycubic.File{Path: full, Size: found.size, Kind: anycubic.KindOf(found.name)})
 		} else if depth < deepest {
 			inside, err := f.all(ctx, full, depth+1)
 			if err != nil {
@@ -215,11 +193,11 @@ func (f *ftp) all(ctx context.Context, folder string, depth int) ([]File, error)
 }
 
 // Files lists everything on the printer's memory card.
-func (c *Client) Files(ctx context.Context) ([]File, error) {
+func (c *Client) Files(ctx context.Context) ([]anycubic.File, error) {
 	return c.filesAt(ctx, net.JoinHostPort(c.printer.Address, filesPort))
 }
 
-func (c *Client) filesAt(ctx context.Context, address string) ([]File, error) {
+func (c *Client) filesAt(ctx context.Context, address string) ([]anycubic.File, error) {
 	c.files.Lock()
 	defer c.files.Unlock()
 	opened, err := openFiles(ctx, c.printer, address)
@@ -256,7 +234,7 @@ func (c *Client) deleteAt(ctx context.Context, address string, paths []string) (
 		return 0, err
 	}
 	for _, wanted := range paths {
-		if !slices.ContainsFunc(files, func(file File) bool { return file.Path == wanted && file.Kind != Other }) {
+		if !slices.ContainsFunc(files, func(file anycubic.File) bool { return file.Path == wanted && file.Kind != anycubic.Other }) {
 			return 0, ErrNoFile
 		}
 	}

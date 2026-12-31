@@ -23,9 +23,15 @@ Made for the A1 mini, A1 and P1 series, and read straight from the printer over 
 
 - **Status, alerts and history** work as for the others. `brand` is `bambu`, and `reason` is Bambu's own code, such as `0700-8011`
 - **Camera**: separate pictures, not smooth video, for the same computers as below
-- **Files**: "Arquivos" shows what is on the memory card and deletes print files and videos, one by one or all at once. Computers named with `-camera-for` can delete too. Nothing is deleted while the printer is printing, paused or not answering. The printer does not say how big its card is: type the size to see how full it is
+- **Files**: see below
 
 The access code is encrypted like the camera addresses. The printer's certificate is remembered when you add it, and another device at that address is refused. The program needs to reach the printer on TCP ports 8883 (status), 6000 (camera), and 990 and the high ports the printer picks (files). X1 and H2 cameras are not supported.
+
+## Files on the printers
+
+"Arquivos" shows what is in a printer's own memory, Anycubic or Bambu Lab, and deletes print files and videos, one by one or all at once. It works on this computer and on those named with `-camera-for`. Only files the printer itself lists can be deleted, and only while it is on and free. No printer tells how big its memory is: type the size once to see how full it is. A USB stick in an Anycubic printer is not shown.
+
+Anycubic printers answer over a message channel that needs the certificate every copy of Anycubic's slicer carries. It is not part of this program. Put their authority, the client certificate and its key, as PEM, in one file, `~/.config/anycubic-status/anycubic-channel.pem`. The program connects only while listing or deleting. Anycubic allows one connection per account there, so an open slicer loses its live status for a moment.
 
 ## Docker
 
@@ -98,7 +104,7 @@ It listens on `127.0.0.1` only. To share the page, the API and the MCP server, a
 3dprinter-status -share 192.0.2.10:8377
 ```
 
-Anyone on that network can then read printer names, file names, progress and history. The shared address is read-only, except for the computers named with `-camera-for`, which can delete files from Bambu Lab printers: signing in and adding printers work only on the computer itself. Never open it to the internet.
+Anyone on that network can then read printer names, file names, progress and history. The shared address is read-only, except for the computers named with `-camera-for`, which can delete files from the printers: signing in and adding printers work only on the computer itself. Never open it to the internet.
 
 ## Install as an app
 

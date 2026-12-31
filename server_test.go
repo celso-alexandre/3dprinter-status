@@ -18,6 +18,8 @@ type fakeSource struct {
 	signedIn bool
 	reads    int
 	opened   []int64
+	files    []anycubic.File
+	deleted  []string
 	printers []anycubic.Status
 	err      error
 }
@@ -34,6 +36,13 @@ func (f *fakeSource) SignIn(_ context.Context, address, _ string) error {
 func (f *fakeSource) OpenCamera(_ context.Context, printerID int64) (anycubic.Ticket, error) {
 	f.opened = append(f.opened, printerID)
 	return anycubic.Ticket{Channel: "secret channel"}, f.err
+}
+func (f *fakeSource) Files(context.Context, int64) ([]anycubic.File, error) {
+	return f.files, f.err
+}
+func (f *fakeSource) DeleteFiles(_ context.Context, printerID int64, paths []string) (int, error) {
+	f.deleted = append(f.deleted, paths...)
+	return len(paths), f.err
 }
 func (f *fakeSource) Status(context.Context) ([]anycubic.Status, error) {
 	f.reads++

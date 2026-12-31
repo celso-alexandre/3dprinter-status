@@ -118,6 +118,7 @@ func (p *progress) UnmarshalJSON(data []byte) error {
 
 type printer struct {
 	ID           number `json:"id"`
+	Key          string `json:"key"`
 	Name         string `json:"name"`
 	MachineType  number `json:"machine_type"`
 	DeviceStatus number `json:"device_status"`
