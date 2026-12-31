@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 )
 
-func StorePath() (string, error) {
+func StoreFolder() (string, error) {
 	folder, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(folder, "anycubic-status", "session.json"), nil
+	return filepath.Join(folder, "anycubic-status"), nil
 }
 
 func Load(path string) (Session, error) {

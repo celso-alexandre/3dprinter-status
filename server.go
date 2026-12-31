@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,9 @@ const (
 	listenAddress = "127.0.0.1:8377"
 	readEvery     = 30 * time.Second
 	readTimeout   = 20 * time.Second
+	recordTimeout = 5 * time.Second
+	usualDays     = 30
+	mostDays      = 3660
 )
 
 const (
@@ -51,6 +55,7 @@ type server struct {
 	failure        string
 	ended          bool
 	watch          watcher
+	history        *history
 	watcherAddress netip.Addr
 }
 
@@ -84,6 +89,7 @@ func (s *server) view(ctx context.Context) view {
 		default:
 			s.printers, s.readAt, s.failure = printers, s.triedAt, ""
 			s.watch.look(printers, s.triedAt)
+			s.record(printers, s.triedAt)
 		}
 	}
 	result := view{SignedIn: true, Printers: s.printers, Alerts: s.watch.alerts, Failure: s.failure}
@@ -94,6 +100,17 @@ func (s *server) view(ctx context.Context) view {
 		result.Expires = expires.Unix()
 	}
 	return result
+}
+
+func (s *server) record(printers []anycubic.Status, now time.Time) {
+	if s.history == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), recordTimeout)
+	defer cancel()
+	if err := s.history.record(ctx, printers, now); err != nil {
+		fmt.Fprintln(os.Stderr, "3dprinter-status: history:", err)
+	}
 }
 
 func (s *server) signIn(ctx context.Context, address string) error {
@@ -175,6 +192,33 @@ func (s *server) openCamera(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, ticket)
 }
 
+func (s *server) sendHistory(read func(ctx context.Context, from, to time.Time) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		days := usualDays
+		if text := r.URL.Query().Get("days"); text != "" {
+			var err error
+			if days, err = strconv.Atoi(text); err != nil || days < 1 || days > mostDays {
+				reply(w, http.StatusBadRequest, map[string]string{"error": "Número de dias inválido."})
+				return
+			}
+		}
+		if s.history == nil {
+			reply(w, http.StatusServiceUnavailable, map[string]string{"error": "O histórico não abriu neste computador."})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), readTimeout)
+		defer cancel()
+		now := time.Now()
+		found, err := read(ctx, now.AddDate(0, 0, -days), now)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "3dprinter-status: history:", err)
+			reply(w, http.StatusInternalServerError, map[string]string{"error": "O histórico não pôde ser lido."})
+			return
+		}
+		reply(w, http.StatusOK, found)
+	}
+}
+
 func (s *server) mayWatch(isShared bool, r *http.Request) bool {
 	if !isShared {
 		return true
@@ -187,6 +231,13 @@ func (s *server) handler(isShared bool) http.Handler {
 	routes := http.NewServeMux()
 	routes.Handle("GET /{$}", http.RedirectHandler("/printers", http.StatusFound))
 	routes.HandleFunc("GET /printers", sendFile("page.html", "text/html; charset=utf-8"))
+	routes.HandleFunc("GET /history", sendFile("history.html", "text/html; charset=utf-8"))
+	routes.HandleFunc("GET /api/history", s.sendHistory(func(ctx context.Context, from, to time.Time) (any, error) {
+		return s.history.summary(ctx, from, to)
+	}))
+	routes.HandleFunc("GET /api/changes", s.sendHistory(func(ctx context.Context, from, to time.Time) (any, error) {
+		return s.history.changes(ctx, from, to)
+	}))
 	routes.HandleFunc("GET /manifest.webmanifest", sendFile("manifest.webmanifest", "application/manifest+json"))
 	routes.HandleFunc("GET /icon-192.png", sendFile("icon-192.png", "image/png"))
 	routes.HandleFunc("GET /icon-512.png", sendFile("icon-512.png", "image/png"))
@@ -275,8 +326,8 @@ func listen(address string, handler http.Handler) error {
 	return listener.ListenAndServe()
 }
 
-func serve(source source, share string, watcherAddress netip.Addr) error {
-	service := &server{source: source, state: anycubic.NewState(), watcherAddress: watcherAddress}
+func serve(source source, past *history, share string, watcherAddress netip.Addr) error {
+	service := &server{source: source, history: past, state: anycubic.NewState(), watcherAddress: watcherAddress}
 	ended := make(chan error, 2)
 	go service.keepReading()
 	go func() { ended <- listen(listenAddress, service.handler(false)) }()

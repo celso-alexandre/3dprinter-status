@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"mime"
 	"net/http"
 	"slices"
@@ -12,6 +13,12 @@ import (
 )
 
 const (
+	historyName        = "printers_history"
+	historyDescription = `Totals per Anycubic 3D printer over the last days: how long it was in each state, how many errors and why, and how prints ended. Read-only. Use it for questions about usage, error time or error counts.
+days: how far back, 30 if left out. recorded_since is when recording began: nothing before it is known, so say so if it is later than from.
+seconds: time in each state (printing, preparing, paused, error, idle, offline, busy, unclear). Time when this program or the Anycubic cloud was not answering is in none of them, so the states can add up to less than the whole range.
+errors counts each stop once; causes splits it by reason_id: 10402 out of filament; 11518, 11833, 11842 filament stuck or nozzle clogged; for others give the number.
+prints: finished, stopped (cancelled) and failed prints that ended in the range.`
 	toolName        = "printers_status"
 	toolDescription = `Reads what every Anycubic 3D printer on the account is doing right now: free, printing (percent, layer, time left, finish time), paused, stopped by an error, or off. Read-only: it cannot start, pause or stop a print.
 state: offline, idle (free), preparing (heating, leveling, purging), printing, paused, error (waiting for a person), busy (working, no details), unclear.
@@ -30,6 +37,9 @@ type call struct {
 	Params  struct {
 		ProtocolVersion string `json:"protocolVersion"`
 		Name            string `json:"name"`
+		Arguments       struct {
+			Days *int `json:"days"`
+		} `json:"arguments"`
 	} `json:"params"`
 }
 
@@ -100,6 +110,35 @@ func (s *server) runTool(ctx context.Context) map[string]any {
 	return toolAnswer(string(text), current.ReadAt == 0)
 }
 
+func (s *server) runHistoryTool(ctx context.Context, asked *int) map[string]any {
+	days := usualDays
+	if asked != nil {
+		days = *asked
+	}
+	if days < 1 || days > mostDays {
+		return toolAnswer(fmt.Sprintf("days must be from 1 to %d.", mostDays), true)
+	}
+	if s.history == nil {
+		return toolAnswer("The history could not be opened on the computer that runs 3dprinter-status.", true)
+	}
+	now := time.Now()
+	found, err := s.history.summary(ctx, now.AddDate(0, 0, -days), now)
+	if err != nil {
+		return toolAnswer("The history could not be read.", true)
+	}
+	clock := func(at int64) string {
+		if at == 0 {
+			return ""
+		}
+		return time.Unix(at, 0).Format(time.RFC3339)
+	}
+	text, err := json.Marshal(map[string]any{"from": clock(found.From), "to": clock(found.To), "recorded_since": clock(found.Since), "printers": found.Printers})
+	if err != nil {
+		return toolAnswer("The history could not be read.", true)
+	}
+	return toolAnswer(string(text), false)
+}
+
 func (s *server) mcp(w http.ResponseWriter, r *http.Request) {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if r.Header.Get("Origin") != "" || kind != "application/json" {
@@ -135,15 +174,23 @@ func (s *server) mcp(w http.ResponseWriter, r *http.Request) {
 			"description": toolDescription,
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			"annotations": map[string]any{"title": "Printer status", "readOnlyHint": true, "openWorldHint": true},
+		}, {
+			"name":        historyName,
+			"description": historyDescription,
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"days": map[string]any{"type": "integer", "minimum": 1, "maximum": mostDays}}, "additionalProperties": false},
+			"annotations": map[string]any{"title": "Printer history", "readOnlyHint": true, "openWorldHint": false},
 		}}}
 	case "tools/call":
-		if request.Params.Name != toolName {
-			answer.Error = &problem{-32602, "unknown tool"}
-			break
-		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), readTimeout)
 		defer cancel()
-		answer.Result = s.runTool(ctx)
+		switch request.Params.Name {
+		case toolName:
+			answer.Result = s.runTool(ctx)
+		case historyName:
+			answer.Result = s.runHistoryTool(ctx, request.Params.Arguments.Days)
+		default:
+			answer.Error = &problem{-32602, "unknown tool"}
+		}
 	default:
 		answer.Error = &problem{-32601, "unknown method"}
 	}

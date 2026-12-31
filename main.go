@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 
 	"github.com/celso-alexandre/3dprinter-status/internal/anycubic"
 )
@@ -17,16 +18,21 @@ func run() error {
 		return err
 	})
 	flag.Parse()
-	path, err := anycubic.StorePath()
+	folder, err := anycubic.StoreFolder()
 	if err != nil {
 		return err
 	}
+	path := filepath.Join(folder, "session.json")
 	session, err := anycubic.Load(path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "3dprinter-status:", err)
 	}
+	past, err := openHistory(filepath.Join(folder, "history.db"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "3dprinter-status: nothing will be recorded: history:", err)
+	}
 	save := func(session anycubic.Session) error { return anycubic.Save(path, session) }
-	return serve(anycubic.New(session, save), *share, watcherAddress)
+	return serve(anycubic.New(session, save), past, *share, watcherAddress)
 }
 
 func main() {

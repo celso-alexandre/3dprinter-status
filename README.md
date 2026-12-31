@@ -2,7 +2,7 @@
 
 A small, read-only status page and API for Anycubic printers that stay on the Anycubic cloud. **LAN Mode stays off, and the phone app keeps working.**
 
-Shows idle, preparing, printing (percent, layer, time left), paused, error and offline. The page is in Portuguese. One Go program, standard library only.
+Shows idle, preparing, printing (percent, layer, time left), paused, error and offline. The page is in Portuguese. One Go program; the only dependency is a pure Go SQLite, [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite).
 
 > **Unofficial.** Anycubic has no public API. This uses the same cloud requests as their slicer, including the fixed client id and signing values every copy of it carries. Anycubic can change or block this at any time, and it may be against their terms. Not affiliated with Anycubic.
 
@@ -49,9 +49,20 @@ Open http://127.0.0.1:8377/printers and follow the sign-in steps. You sign in on
 
 Poll as often as you like: Anycubic is asked about every 30 seconds, day and night, however many clients there are.
 
+## History
+
+Every state change is recorded, with its reason, from the first run on. The page at `/history` shows, per printer, how long it printed, how long it stood in error, how many errors and why, and how prints ended.
+
+- `GET /api/history?days=30`: totals per printer: `seconds` in each state, `errors`, `causes` and `prints`
+- `GET /api/changes?days=30`: every period, oldest first: printer, state, start, end, file and reason
+
+Times are exact to about 30 seconds. When this program or the cloud does not answer for more than 3 minutes, that time is left out, not guessed. An error that survives a lost connection or a restart counts once.
+
+It is a SQLite file, `~/.config/anycubic-status/history.db`, mode 0600, with the tables `printer`, `period` and `job`. Nothing is ever deleted from it.
+
 ## Claude and other MCP clients
 
-`/mcp` is a read-only MCP server with one tool, `printers_status`:
+`/mcp` is a read-only MCP server with two tools, `printers_status` and `printers_history`:
 
 ```sh
 claude mcp add --transport http --scope user printers http://127.0.0.1:8377/mcp
@@ -65,7 +76,7 @@ It listens on `127.0.0.1` only. To share the page, the API and the MCP server, a
 3dprinter-status -share 192.0.2.10:8377
 ```
 
-Anyone on that network can then read printer names, file names and progress. The shared address is read-only: signing in works only on the computer itself. Never open it to the internet.
+Anyone on that network can then read printer names, file names, progress and history. The shared address is read-only: signing in works only on the computer itself. Never open it to the internet.
 
 ## Install as an app
 
@@ -88,7 +99,6 @@ Agora's player (`web/agora.js`, unmodified) runs in a sandboxed frame that canno
 - No code to print, pause, stop or change anything. The only command it can send opens the camera
 - The session is kept in `~/.config/anycubic-status/session.json`, mode 0600, and never logged. It can control the printers, so treat it as a password
 - The program talks only to `cloud-universe.anycubic.com`; the browser also talks to Agora while a camera is open
-- No dependencies
 
 ## Credits
 
